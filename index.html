@@ -460,8 +460,8 @@ function doPass(c,r,o){
   if(long){lo=nearestOf(1-c.team,r.x,r.y);p=.88+(c.d.pas-60)*.005+q-d/1800-(lo.d<12?.14:lo.d<22?.06:0)}
   else{lp=linePressure(c,r);p=.95+(c.d.pas-60)*.004+q-d/1400-(lp.d<10?.12:lp.d<20?.05:0)*(1-.6*o.pw)}
   p=clamp(p*(.9+.1*o.aim),.3,.98);
-  const ok=Math.random()<p,spd=long?150+130*o.pw:140+220*o.pw,dur=clamp(d/spd,.15,1.6);
-  ball.state='pass';ball.owner=null;ball.from=c;ball.sx=ball.x;ball.sy=ball.y;ball.t=0;ball.dur=dur;ball.h=long?22+d*.06:Math.min(8,d*.04);ball.recv=null;
+  const ok=Math.random()<p,spd=long?150+130*o.pw:190+250*o.pw,dur=clamp(d/spd,.12,1.6); // 숏패스: 낮고 빠르게
+  ball.state='pass';ball.owner=null;ball.from=c;ball.sx=ball.x;ball.sy=ball.y;ball.t=0;ball.dur=dur;ball.h=long?22+d*.06:Math.min(3,d*.015);ball.recv=null;ball.kick=false;
   if(ok){ball.recv=r;ball.tx=clamp(r.x+r.vx*dur*.5,4,FW-4);ball.ty=clamp(r.y+r.vy*dur*.5,4,FH-4)}
   else if(o.label==='WEAK'){const f=clamp(o.pw/Math.max(o.ideal,.05),.3,.85);ball.tx=clamp(c.x+(r.x-c.x)*f+rnd(-10,10),4,FW-4);ball.ty=clamp(c.y+(r.y-c.y)*f+rnd(-10,10),4,FH-4);ball.dur=Math.max(.15,dur*f)}
   else if(!long&&lp.p&&lp.d<30){ball.recv=lp.p;ball.tx=lp.cx;ball.ty=lp.cy;ball.dur=clamp(dur*hyp(lp.cx-ball.sx,lp.cy-ball.sy)/d,.12,1.2)}
@@ -472,9 +472,19 @@ function doPass(c,r,o){
 /* 걷어내기: 슛 거리 밖에서 슛 버튼 → 슛 장면 없이 공을 경기장 위로 길게 차 냄 */
 const CLEAR_D=250; // 상대 골대까지 이 거리(칸)보다 멀면 슛 대신 걷어내기 (경기장 세로 520칸)
 const farShot=p=>hyp(p.x-FW/2,p.y-oppGoalY(p.team))>CLEAR_D;
+const TAP_D=90; // 살짝 숏패스: 이 거리 안에 받을 동료가 없으면 입력 방향으로 짧게 차 놓음
+function doTap(c,v){let ux=inp.x,uy=inp.y;if(!(ux||uy)){ux=c.fx;uy=c.fy}const l=hyp(ux,uy)||1;ux/=l;uy/=l;const D=30+70*v;
+  ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;ball.tx=clamp(c.x+ux*D,6,FW-6);ball.ty=clamp(c.y+uy*D,6,FH-6);
+  ball.t=0;ball.dur=Math.max(.2,D/(170+150*v));ball.h=2;c.fx=ux;c.fy=uy;fxKick(ball.x,ball.y);SFX.kick()}
+/* 키퍼 롱킥: 게이지 없이 바로 하프라인 너머 동료에게 (없으면 그쪽 빈 곳으로) */
+function gkLong(c){const aimX=inp.x?FW/2+Math.sign(inp.x)*FW*.3:FW/2,half=FH/2,fw=t=>(t.y-half)*atk(c.team)>10;let r=null,bs=-1e9;
+  for(const t of teams[c.team]){if(t===c||!fw(t))continue;const sc=Math.min(40,minOppDist(t))-Math.abs(t.x-aimX)*.3;if(sc>bs){bs=sc;r=t}}
+  if(r){const {ideal}=passIdeal('long',dist(c,r),c.d.pas);doPass(c,r,{kind:'long',pw:ideal,label:'GOOD',ideal,aim:1})}
+  else{const tx=clamp(aimX+rnd(-30,30),20,FW-20),ty=half+atk(c.team)*60,D=hyp(tx-c.x,ty-c.y);ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;ball.tx=tx;ball.ty=ty;ball.t=0;ball.dur=clamp(D/250,.6,1.6);ball.h=24+D*.06;fxKick(ball.x,ball.y);SFX.kick()}
+  toast('키퍼 롱킥!',.7)}
 function doClear(c,pw){let ux=inp.x,uy=inp.y;
   if(!(ux||uy)){const dx=FW/2+rnd(-70,70)-c.x,dy=oppGoalY(c.team)-c.y,d=hyp(dx,dy)||1;ux=dx/d;uy=dy/d}else{const l=hyp(ux,uy);ux/=l;uy/=l}
-  const D=110+230*pw;ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.sx=ball.x;ball.sy=ball.y;
+  const D=110+230*pw;ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;
   ball.tx=clamp(c.x+ux*D,6,FW-6);ball.ty=clamp(c.y+uy*D,6,FH-6);ball.t=0;ball.dur=clamp(D/(170+120*pw),.3,1.6);ball.h=24+D*.08;
   c.fx=ux;c.fy=uy;fxKick(ball.x,ball.y);SFX.kick();toast('걷어내기!',.7)}
 const SHOT_MUL=.8; // 골 확률 전체 배율 (높이면 골이 잘 터짐)
@@ -531,6 +541,7 @@ function planTeam(t,dt){
   // 3) 공 다툼: 흐르는 공은 가장 가까운 선수, 날아가는 패스는 받는 선수와 가장 가까운 상대가 경합
   if(b.state==='loose'){const c=near(b.x,b.y);if(c&&!(t===0&&ctrl&&dist(ctrl,b)<dist(c,b)))task(c,b.x,b.y,'ball',true)}
   if(b.state==='pass'){if(b.recv&&b.recv.team===t&&!user(b.recv))task(b.recv,b.tx,b.ty,'recv',true);
+    if(!b.recv&&b.from.team===t){const c=near(b.tx,b.ty);if(c&&!(t===0&&ctrl&&!uAuto&&dist(ctrl,{x:b.tx,y:b.ty})<hyp(c.x-b.tx,c.y-b.ty)))task(c,b.tx,b.ty,'ball',true)}
     if(b.from.team!==t){const c=near(b.tx,b.ty,b.recv);if(c&&hyp(c.x-b.tx,c.y-b.ty)<90)task(c,b.tx,b.ty,'ball',true)}}
   // 4) 수비: 1명 압박, 1명 커버, 나머지는 위험한 상대부터 골대 쪽에 붙어 마크
   if(def&&car&&!gkBall){const og=ownGoalY(t),dx=FW/2-car.x,dy=og-car.y,d=hyp(dx,dy)||1,ux=dx/d,uy=dy/d;
@@ -602,8 +613,9 @@ function updatePlay(dt){
       if(!n){const c=teams[0].filter(p=>p.d.pos!=='GK'&&p.lie<=0).sort((a,b)=>dist(a,ball)-dist(b,ball));n=c[0]===ctrl?c[1]:c[0]}
       if(n){ctrl=n;n.swf=.45;switchLock=.6;idleT=0;SFX.tick()}}}
   // 원터치 패스: 우리 패스가 날아오는 동안 방향키+패스 버튼을 미리 누르면, 받자마자 그쪽으로 바로 패스
-  if(ball.state==='pass'&&ball.recv&&ball.recv.team===0&&ball.from.team===0){if(inp.pa||inp.pC){qPass={kind:inp.pa?'short':'long',x:inp.x,y:inp.y};SFX.tick();toast('원터치 패스 준비',.5)}}
+  if(ball.state==='pass'&&ball.recv&&ball.recv.team===0&&ball.from.team===0){if(inp.pa||inp.pC||inp.pb){qPass={kind:inp.pa?'short':inp.pC?'long':'shot',x:inp.x,y:inp.y};SFX.tick();toast(qPass.kind==='shot'?'원터치 슛 준비':'원터치 '+(qPass.kind==='long'?'롱':'숏')+'패스 준비',.5)}}
   else if(qPass&&held&&ball.owner===ctrl&&ctrl.team===0&&ctrl.d.pos!=='GK'){const q=qPass,c=ctrl;qPass=null;
+    if(q.kind==='shot'){if(farShot(c))doClear(c,.8);else{toast('원터치 슛!',.6);startBar('acc',{s:c,pw:.8,aim:inp.x||q.x})}return}
     const ix=inp.x||inp.y?inp.x:q.x,iy=inp.x||inp.y?inp.y:q.y,r=pickReceiver(c,ix,iy,q.kind);
     if(r){const {ideal}=passIdeal(q.kind,dist(c,r),c.d.pas);let aim=.8;if(ix||iy){const dx=r.x-c.x,dy=r.y-c.y,dd=hyp(dx,dy)||1;aim=clamp(((dx*ix+dy*iy)/dd-.35)/.55,0,1)}
       const res=doPass(c,r,{kind:q.kind,pw:ideal,label:'GOOD',ideal,aim});toast('원터치! · 성공률 '+Math.round(res.p*100)+'%',.9,false);SFX.good();return}}
@@ -617,17 +629,19 @@ function updatePlay(dt){
       if(!inp[charge.btn]){const c=charge;charge=null;
         if(c.kind==='shot'){startBar('acc',{s:c.p,pw:c.v,aim:inp.x});return} // 놓는 순간의 좌우 방향 기억
         if(c.kind==='clear'){doClear(c.p,c.v);return}
+        if(c.kind==='short'&&(!c.r||(c.v<.4&&dist(c.p,c.r)>TAP_D))){doTap(c.p,c.v);return} // 살짝 눌렀는데 가까운 동료가 없으면 빈 곳으로 툭
         if(c.r){const r=c.r,label=passLabel(c.v,c.ideal,c.hw);let aim=.8;
           if(inp.x||inp.y){const dx=r.x-c.p.x,dy=r.y-c.p.y,dd=hyp(dx,dy)||1;aim=clamp(((dx*inp.x+dy*inp.y)/dd-.35)/.55,0,1)}
           const res=doPass(c.p,r,{kind:c.kind,pw:c.v,label,ideal:c.ideal,aim});toast(PL[label]+' · 성공률 '+Math.round(res.p*100)+'%',.9);
           (label==='PERFECT'?SFX.perfect:label==='GOOD'?SFX.good:SFX.bad)();if(label==='PERFECT'&&navigator.vibrate)navigator.vibrate(15)}}}}
   else if(held&&ball.owner===ctrl){
+    if(ctrl.d.pos==='GK'&&(inp.pC||inp.pb)){gkLong(ctrl);return}
     if(inp.pa)charge={kind:'short',btn:'A',p:ctrl,v:0,r:null};
     else if(inp.pC||(inp.pb&&ctrl.d.pos==='GK'))charge={kind:'long',btn:inp.pC?'C':'B',p:ctrl,v:0,r:null};
     else if(inp.pb)charge={kind:farShot(ctrl)?'clear':'shot',btn:'B',p:ctrl,v:0};
   }else if(inp.pC&&held&&ball.owner.team===1&&ball.owner.d.pos!=='GK'&&ctrl.stun<=0){ // 롱패스 버튼 = 태클
     const car=ball.owner,dd=dist(ctrl,car);if(dd<20){startBar('tackle',{t:ctrl,c:car});return}toast('태클하기엔 멀어요',.5)
-  }else if(inp.pb&&!(held&&ball.owner.team===0)&&ctrl.stun<=0&&ctrl.d.pos!=='GK'&&ctrl.bcd<=0){ // 슛 버튼 = 몸싸움 (공이 어디 있든 붙어 있는 상대에게)
+  }else if(inp.pb&&!(held&&ball.owner.team===0)&&!(ball.state==='pass'&&ball.from.team===0&&ball.recv&&ball.recv.team===0)&&ctrl.stun<=0&&ctrl.d.pos!=='GK'&&ctrl.bcd<=0){ // 슛 버튼 = 몸싸움 (공이 어디 있든 붙어 있는 상대에게)
     const car=held&&ball.owner.team===1&&ball.owner.d.pos!=='GK'?ball.owner:null;let tg=car&&dist(ctrl,car)<BODY_D?car:null;
     if(!tg){const n=nearestOf(1,ctrl.x,ctrl.y,true);if(n.d<BODY_D)tg=n.p}
     if(tg)bodyCheck(ctrl,tg);else toast('붙어야 몸싸움 가능',.5)}
@@ -655,7 +669,7 @@ function updatePlay(dt){
     ball.x=ball.sx+(ball.tx-ball.sx)*t;ball.y=ball.sy+(ball.ty-ball.sy)*t;ball.z=Math.sin(Math.PI*t)*ball.h;
     if(t>=1){ball.z=0;const r=ball.recv;
       if(r&&r.stun<=0&&hyp(r.x-ball.x,r.y-ball.y)<28){const from=ball.from;setOwner(r);if(r.team!==from.team){toast(r.team===0?'인터셉트!':'패스 차단당함!',.9);SFX.steal()}}
-      else{ball.state='loose';ball.vx=(ball.tx-ball.sx)/ball.dur*.25;ball.vy=(ball.ty-ball.sy)/ball.dur*.25;if(!r)toast('패스 미스!',.8)}}}
+      else{ball.state='loose';ball.vx=(ball.tx-ball.sx)/ball.dur*.25;ball.vy=(ball.ty-ball.sy)/ball.dur*.25;if(!r&&!ball.kick)toast('패스 미스!',.8)}}}
   else if(ball.state==='loose'){ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;const f=Math.pow(.2,dt);ball.vx*=f;ball.vy*=f;
     if(ball.x<3){ball.x=3;ball.vx=Math.abs(ball.vx)}if(ball.x>FW-3){ball.x=FW-3;ball.vx=-Math.abs(ball.vx)}
     if(ball.y<2||ball.y>FH-2){const k=gkOf(ball.y<2?1:0);k.x=FW/2;k.y=ownGoalY(k.team)+atk(k.team)*12;setOwner(k);toast('골킥',.8)}
