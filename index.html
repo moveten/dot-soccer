@@ -95,7 +95,7 @@ body{display:flex;justify-content:center;font-family:-apple-system,"Apple SD Got
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 const VW=240,VH=286,TOPH=14,DY=VH-260,MOFF=DY/2;
 const PANEL_H=24; // 아래 정보창 높이 (나머지는 경기장)
-const GAME_SPEED=.65;
+const GAME_SPEED=.585; // 0.65 × 0.9
 const TACKLE_UP=[.6,1.0];
 const STA_RUN=[.9,.026]; // 체력 꽉 찬 상태에서 계속 달릴 수 있는 시간(게임 초) = 0.9 + 체력능력치×0.026 (경기 속도 65%라 실제 시간은 약 1.5배) // 태클 후 일어나는 시간(초, 게임 시간): [성공, 실패] // 경기 진행 속도 배율: 선수·공·CPU 판단 (경기 시계와 게이지는 실제 시간)
 const DEFAULT_LAYOUT='A';
@@ -398,7 +398,7 @@ function kickoff(t){
 /* ================= 충전 · 타이밍바 · 패스 · 슛 ================= */
 function startBar(kind,o){
   const stat=kind==='pass'?o.c.d.pas:kind==='tackle'?o.t.d.df:o.s.d.sht,pw=.06+stat*.0008,base=1.6-stat*.0065;
-  let sp=kind==='tackle'?base*1.35:base*(.65+(kind==='acc'?1.2:1.1)*o.pw);
+  let sp=kind==='tackle'?base*1.35*1.2:base*(.65+(kind==='acc'?1.2:1.1)*o.pw);
   bar={kind,o,stat,pos:0,dir:1,sp:sp*DIFF[diff].bar,pw,gw:pw*2.8,res:null,wait:0,life:0};mode='bar';SFX.tick();
 }
 function evalBar(b){const d=Math.abs(b.pos-.5);return d<=b.pw/2?'PERFECT':d<=b.gw/2?'GOOD':'BAD'}
@@ -418,11 +418,17 @@ function finishBar(b){const L=b.res;
 /* 태클 판정: 타이밍(PERFECT/GOOD/BAD)과 수비-드리블 능력치로 성공, 실패하면 반칙 정도를 정함 */
 const TK_ADD={PERFECT:.45,GOOD:.2,BAD:-.2};
 function tackleChance(t,c,L){return clamp(.3+(t.d.df-c.d.drb)*.006+TK_ADD[L],.05,.95)}
-function rollTackle(b){const t=b.o.t,c=b.o.c,L=b.res,ch=tackleChance(t,c,L),o={L,ch,win:Math.random()<ch,foul:null};
-  if(o.win)return o;
-  if(L==='GOOD'){if(Math.random()<.2)o.foul='warn'}
-  else if(L==='BAD'){const miss=clamp((Math.abs(b.pos-.5)-b.gw/2)/(.5-b.gw/2),0,1),r=Math.random(); // 칸에서 멀리 빗나갈수록 심한 반칙
-    o.foul=r<.03+.15*miss?'red':r<.33+.4*miss?'yellow':'warn'}
+/* 반칙 심각도: 타이밍 + 뒤에서 태클 + 역습(마지막 수비) 상황. 심하면 PERFECT여도 반칙·퇴장이 나올 수 있음 */
+function tackleContext(t,c){const fl=hyp(c.fx,c.fy)||1,vx=t.x-c.x,vy=t.y-c.y,vd=hyp(vx,vy)||1,back=(c.fx*vx+c.fy*vy)/(fl*vd)<-.35; // 공 가진 선수의 진행 방향 뒤쪽에서 들어감
+  const og=ownGoalY(t.team),toGoal=Math.abs(c.y-og),ahead=teams[t.team].filter(p=>p!==t&&p.d.pos!=='GK'&&Math.abs(p.y-og)<toGoal).length,counter=toGoal<FH*.55&&ahead<=1; // 우리 골대 쪽에 남은 수비가 1명 이하
+  return{back,counter}}
+function rollTackle(b){const t=b.o.t,c=b.o.c,L=b.res,cx=tackleContext(t,c),ch=tackleChance(t,c,L)*(cx.back?.85:1),o={L,ch,win:Math.random()<ch,foul:null,back:cx.back,counter:cx.counter};
+  const miss=L==='BAD'?clamp((Math.abs(b.pos-.5)-b.gw/2)/(.5-b.gw/2),0,1):0;
+  let sev={PERFECT:0,GOOD:.15,BAD:.4+.4*miss}[L]+(cx.back?.35:0)+(cx.counter?.3:0)+(cx.back&&cx.counter?.2:0);o.sev=sev;
+  const foulP=o.win?(cx.back?(L==='PERFECT'?.5:.6):0):({PERFECT:cx.back?.6:0,GOOD:cx.back?.7:.25,BAD:1}[L]); // 공을 뺏어도 뒤에서 들어가면 반칙 선언될 수 있음
+  if(Math.random()>=foulP)return o;
+  o.win=false;const r=Math.random(),pr=clamp((sev-.35)*.9,0,.85),py=clamp(.25+sev*.5,0,.9);
+  o.foul=r<pr?'red':r<pr+py?'yellow':'warn';
   if(o.foul==='warn'&&t.warn>=1)o.foul='yellow';      // 주의 2번 = 옐로카드
   if(o.foul==='yellow'&&t.yc>=1)o.foul='red2';        // 옐로카드 2장 = 퇴장
   return o}
@@ -458,8 +464,12 @@ function doClear(c,pw){let ux=inp.x,uy=inp.y;
 function shotProb(s,pw,aL){
   const gy=oppGoalY(s.team),k=gkOf(1-s.team),dx=s.x-FW/2,dy=Math.abs(s.y-gy),d=hyp(dx,dy)||1;
   const distF=clamp(1.25-d/220,.04,1),angF=.55+.45*dy/d,statF=.55+s.d.sht/200,pF=.4+.6*pw,kF=1-(k.d.gk-50)/200*(1.25-.6*pw),aF={PERFECT:1,GOOD:.7,BAD:.3}[aL];
-  return clamp(distF*angF*statF*pF*aF*kF*1.15,.02,.93);
+  return clamp(distF*angF*statF*pF*aF*kF*1.15*shotPressure(s),.02,.93);
 }
+/* 슛 압박(A안): 가장 가까운 수비수가 30칸 안이면 최대 45%까지 줄고, 40칸 안 수비수는 두 번째부터 1명당 ×0.88, 최저 ×0.4 */
+const PRESS_NEAR=30,PRESS_ZONE=40;
+function shotPressure(s){let d1=1e9,n=0;for(const o of teams[1-s.team]){if(o.d.pos==='GK')continue;const d=hyp(o.x-s.x,o.y-s.y);if(d<d1)d1=d;if(d<PRESS_ZONE)n++}
+  const near=1-.45*clamp((PRESS_NEAR-d1)/PRESS_NEAR,0,1);return Math.max(.4,near*Math.pow(.88,Math.max(0,n-1)))}
 function rollLabel(stat,pw){const r=Math.random(),pp=(.12+stat*.0035)*(1.15-.45*pw);return r<pp?'PERFECT':r<pp+.5?'GOOD':'BAD'}
 function resolveShot(s,pw,aL){
   const k=gkOf(1-s.team),prob=shotProb(s,pw,aL);let out;
@@ -566,8 +576,11 @@ function updatePlay(dt){
   if(held&&ball.owner.team===0)ctrl=ball.owner;
   else if(ball.state==='pass'&&ball.recv&&ball.recv.team===0&&ball.from.team===0)ctrl=ball.recv;
   else{const near=nearestOf(0,ball.x,ball.y,true).p;
-    if(!ctrl||ctrl.d.pos==='GK'||(switchLock<=0&&near!==ctrl&&dist(near,ball)+18<dist(ctrl,ball)&&(uAuto||dist(ctrl,ball)>150||possFlip||ctrl.lie>0)))ctrl=near;
-    if(inp.pa){const c=teams[0].filter(p=>p.d.pos!=='GK'&&p.lie<=0).sort((a,b)=>dist(a,ball)-dist(b,ball)),n=c[0]===ctrl?c[1]:c[0];if(n){ctrl=n;n.swf=.45;switchLock=1.2;idleT=0;SFX.tick()}}}
+    if(!ctrl||ctrl.d.pos==='GK'||(switchLock<=0&&near!==ctrl&&dist(near,ball)+18<dist(ctrl,ball)&&(uAuto||dist(ctrl,ball)>150||possFlip||ctrl.lie>0||(dist(near,ball)+40<dist(ctrl,ball)&&dist(ctrl,ball)>20))))ctrl=near; // 다른 수비수가 40칸 이상 더 가까우면 방향키를 누르고 있어도 교체
+    if(inp.pa){let n=null;
+      if(inp.x||inp.y){let bs=1e9;for(const p of teams[0]){if(p===ctrl||p.d.pos==='GK'||p.lie>0)continue;const dx=p.x-ctrl.x,dy=p.y-ctrl.y,d=hyp(dx,dy)||1,dot=(dx*inp.x+dy*inp.y)/d;if(dot<.5)continue;const sc=d*(1.6-dot);if(sc<bs){bs=sc;n=p}}} // 방향키+숏패스: 그 방향의 가까운 수비수
+      if(!n){const c=teams[0].filter(p=>p.d.pos!=='GK'&&p.lie<=0).sort((a,b)=>dist(a,ball)-dist(b,ball));n=c[0]===ctrl?c[1]:c[0]}
+      if(n){ctrl=n;n.swf=.45;switchLock=.6;idleT=0;SFX.tick()}}}
   // 원터치 패스: 우리 패스가 날아오는 동안 방향키+패스 버튼을 미리 누르면, 받자마자 그쪽으로 바로 패스
   if(ball.state==='pass'&&ball.recv&&ball.recv.team===0&&ball.from.team===0){if(inp.pa||inp.pC){qPass={kind:inp.pa?'short':'long',x:inp.x,y:inp.y};SFX.tick();toast('원터치 패스 준비',.5)}}
   else if(qPass&&held&&ball.owner===ctrl&&ctrl.team===0&&ctrl.d.pos!=='GK'){const q=qPass,c=ctrl;qPass=null;
@@ -851,7 +864,7 @@ function drawTackleCut(){const b=bar,t=b.o.t,c=b.o.c,o=b.out;
     ctx.save();ctx.translate(48,gy+4);ctx.rotate(-.25);chip(t.team,t.d.num,0,0,12);ctx.restore();
     ctx.fillStyle=T.f.line;for(let i=0;i<6;i++)ctx.fillRect(30+i*5+((time*40+i*7)%4),gy+15+(i%2)*2,2.4,2.4);
     chip(c.team,c.d.num,112,gy-2,12);circ(96,gy+10,4.2,T.p.ball,T.p.ballO,1.1);
-    otxt('TACKLE!',80,92,20,'#ffffff',G[0]);
+    otxt('TACKLE!',80,92,20,'#ffffff',G[0]);{const cx=b.ctx||(b.ctx=tackleContext(t,c)),w=[cx.back?'뒤에서 태클':'',cx.counter?'역습 저지':''].filter(Boolean).join(' · ');if(w)otxt('⚠ '+w+' — 반칙 위험',80,112,8.5,'#ff6b6b',G[0])}
     ctx.font=F(7.5,true);ctx.textAlign='center';ctx.fillStyle='#ffffff';ctx.fillText('#'+t.d.num+' '+t.d.name+'  수비 '+t.d.df,48,gy+32);ctx.fillText('#'+c.d.num+' '+c.d.name+'  드리블 '+c.d.drb,112,gy+32);
     ctx.setTransform(R,0,0,R,0,0);tkGauge(V.x+10,V.y+V.h-26,V.w-20,11,b)}
   else if(o.win){ // 성공: 공이 수비수 쪽으로 튐
@@ -865,7 +878,8 @@ function drawTackleCut(){const b=bar,t=b.o.t,c=b.o.c,o=b.out;
       if(card)yCard(34,95,32,red);
       const big={warn:'주의!',yellow:'옐로카드!',red:'퇴장!',red2:'경고 누적 퇴장!'}[o.foul],sub=o.foul==='warn'?'주의 '+(t.warn+1)+'/2 · 2번이면 옐로카드':o.foul==='yellow'?'경고 1장 · 2장이면 퇴장':'남은 경기 10명';
       otxt(big,card?98:80,88,o.foul==='red2'?12:16,red?'#ff5a5a':card?'#ffd400':'#ffffff',G[0]);
-      ctx.font=F(7.5,true);ctx.textAlign='center';ctx.fillStyle='#ffffff';ctx.fillText('#'+t.d.num+' '+t.d.name+' · '+sub,card?98:80,106)}}
+      ctx.font=F(7.5,true);ctx.textAlign='center';ctx.fillStyle='#ffffff';ctx.fillText('#'+t.d.num+' '+t.d.name+' · '+sub,card?98:80,106);
+      const why=[o.back?'뒤에서 태클':'',o.counter?'역습 저지':'',o.L==='BAD'?'타이밍 실패':''].filter(Boolean).join(' · ');if(why){ctx.font=F(6.5,true);ctx.fillStyle='#ffb3b3';ctx.fillText('사유: '+why,80,116)}}}
   ctx.restore();
   if(o&&o.foul){ctx.fillStyle='rgba(15,28,42,.9)';ctx.fillRect(V.x,V.y+V.h-30,V.w,30);txt('반칙 → 상대 프리킥',V.x+V.w/2,V.y+V.h-15,9,'#ffffff','center',true)}}
 function focusPair(){
