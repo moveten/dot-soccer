@@ -487,7 +487,10 @@ function resolveShot(s,pw,aL){
   const side=Math.random()<.5?-1:1;let tx,ty,kx;
   if(out==='goal'){tx=80+side*rnd(14,34);ty=rnd(40,64);kx=80-side*rnd(6,18)}else if(out==='save'){tx=80+side*rnd(3,30);ty=rnd(46,62);kx=tx}
   else if(out==='wide'){tx=80+side*rnd(46,62);ty=rnd(44,66);kx=80+side*14}else{tx=80+rnd(-25,25);ty=rnd(8,24);kx=80+rnd(-8,8)}
-  cut={s,k,out,prob,pw,aL,t:0,tx,ty,kx,snd:false};charge=null;mode='cut';SFX.kick();
+  const gy0=oppGoalY(s.team),gx=FW/2-s.x,gyv=gy0-s.y,D=hyp(gx,gyv)||1,ux=gx/D,uy=gyv/D,defs=[]; // 슛 길목 앞쪽 수비수 (슛 장면 블록 연출용)
+  for(const o of teams[1-s.team]){if(o.d.pos==='GK')continue;const vx=o.x-s.x,vy=o.y-s.y,dd=hyp(vx,vy);if(dd>70)continue;const along=vx*ux+vy*uy;if(along>-5)defs.push({p:o,along,lat:vx*-uy+vy*ux,d:dd})}
+  defs.sort((a,b)=>a.d-b.d);defs.length=Math.min(defs.length,2);
+  cut={s,k,out,prob,pw,aL,t:0,tx,ty,kx,snd:false,defs,press:shotPressure(s)};charge=null;mode='cut';SFX.kick();
 }
 function endCut(){
   if(cut.out==='goal'){score[cut.s.team]++;cut.concede=1-cut.s.team;mode='goal';modeT=1.4;toast('GOAL!',1.4,true)}
@@ -667,6 +670,34 @@ function listInput(n,y0,h){
 function startDialog(lines,onDone){dlg={lines,i:0,shown:0,wr:null,onDone};mode='dialog'}
 function startChapter(i){const ch=STORY[i];match.story=i;
   startDialog((i===0?PROLOGUE:[]).concat([['title',ch.title]],ch.pre),()=>{buildMatch(0,tIndex(ch.opp),i===0?0:1);squadView=0;mode='squad'})}
+/* 경기 후 보상: 보물상자 3개 중 1개 선택 → 우리 팀 선수 카드 1~3장 */
+const RW_ODDS={win:[.5,.35,.15],draw:[.7,.3,0],lose:[1,0,0]}; // 카드 1장/2장/3장 확률
+let rw=null;
+function startReward(){const res=score[0]>score[1]?'win':score[0]===score[1]?'draw':'lose',T0=TEAMS[match.u],od=RW_ODDS[res];
+  const roll=()=>{const r=Math.random();return r<od[0]?1:r<od[0]+od[1]?2:3};
+  rw={res,T0,sel:1,opened:false,t:0,boxes:[0,1,2].map(()=>({pi:Math.floor(Math.random()*T0.players.length),n:roll()}))};mode='reward';SFX.good()}
+function updateReward(dt){rw.t+=dt;
+  if(!rw.opened){if(inp.pl){rw.sel=(rw.sel+2)%3;SFX.tick()}if(inp.pr){rw.sel=(rw.sel+1)%3;SFX.tick()}
+    let pick=-1;if(inp.ptap){const i=Math.floor(inp.tx/80);if(i>=0&&i<3){if(i===rw.sel)pick=i;else{rw.sel=i;SFX.tick()}}}else if(inp.pa||inp.pst)pick=rw.sel;
+    if(pick>=0){const b=rw.boxes[pick];addCard(rw.T0.id,rw.T0.players[b.pi].num,b.n);rw.opened=true;rw.t=0;SFX.perfect();navigator.vibrate&&navigator.vibrate(20)}}
+  else if(rw.t>.6&&(inp.pa||inp.pb||inp.pst||inp.ptap)){rw=null;afterMatch()}}
+function chest(x,y,open,dim){ctx.globalAlpha=dim?.45:1;const W=54,H=40;
+  ctx.fillStyle='#5a3417';ctx.fillRect(x-W/2,y-H/2+12,W,H-12);ctx.fillStyle='#8a5326';ctx.fillRect(x-W/2+3,y-H/2+15,W-6,H-18);
+  ctx.fillStyle='#e8b830';ctx.fillRect(x-W/2,y-H/2+12,W,4);ctx.fillRect(x-4,y-H/2+12,8,H-12);
+  if(open){ctx.fillStyle='#5a3417';ctx.fillRect(x-W/2,y-H/2-6,W,8);ctx.fillStyle='#ffe58a';ctx.globalAlpha=dim?.2:.6;ctx.fillRect(x-W/2+4,y-H/2+2,W-8,10);ctx.globalAlpha=dim?.45:1}
+  else{ctx.fillStyle='#6b3e1c';ctx.fillRect(x-W/2,y-H/2,W,13);ctx.fillStyle='#e8b830';ctx.fillRect(x-W/2,y-H/2+9,W,3);ctx.fillRect(x-5,y-H/2+6,10,9);ctx.fillStyle='#5a3417';ctx.fillRect(x-1.5,y-H/2+9,3,4)}
+  ctx.globalAlpha=1}
+function drawReward(){const T0=rw.T0,P=T0.players,head={win:'승리!',draw:'무승부',lose:'패배…'}[rw.res],rng0={win:'보상 카드 1~3장',draw:'보상 카드 1~2장',lose:'참가상 카드 1장'}[rw.res];
+  ctx.fillStyle='#16212e';ctx.fillRect(0,0,VW,VH);ctx.fillStyle='#0f1c2a';ctx.fillRect(0,0,VW,44);
+  otxt(head+'  '+score[0]+' : '+score[1],VW/2,16,14,rw.res==='win'?'#ffd84a':'#ffffff','#000');txt(T0.name+' vs '+TEAMS[match.c].name+' · '+rng0,VW/2,34,8,'#9fc3e0','center',true);
+  const pb=rw.opened?rw.boxes[rw.sel]:null;
+  txt(pb?'#'+P[pb.pi].num+' '+P[pb.pi].name+' 카드 '+pb.n+'장 획득!':'상자를 하나 고르세요',VW/2,62,10,'#ffffff','center',true);
+  [40,120,200].forEach((x,i)=>{const on=i===rw.sel,b=rw.boxes[i],d=P[b.pi];
+    if(!rw.opened){const sh=on?Math.sin(time*18)*(blink(.8)?1.2:0):0;chest(x+sh,150,false,false);if(on){ctx.strokeStyle='#ffd84a';ctx.lineWidth=1.5;ctx.strokeRect(x-31,124,62,52);txt('▼',x,112+(blink(2)?2:0),9,'#ffd84a','center',true)}}
+    else{chest(x,190,true,!on);const k=Math.min(1,rw.t/.35);
+      if(on){ctx.globalAlpha=.35*k;ctx.fillStyle='#ffe58a';ctx.beginPath();ctx.arc(x,128,34,0,7);ctx.fill();ctx.globalAlpha=1;cardTile(T0,d,x-27,82+(1-k)*60,54,76,true);if(k>=1)otxt('×'+b.n,x+22,90,12,'#ffd84a','#000')}
+      else if(rw.t>.4){ctx.globalAlpha=.5;cardTile(T0,d,x-20,100,40,56,false);ctx.globalAlpha=1;otxt('×'+b.n,x+18,104,8,'#c9d3dc','#000')}}});
+  txt(rw.opened?(rw.t>.6?'아무 버튼이나 눌러 계속 · 카드함에서 강화':'다른 상자에는 이 카드가 있었어요'):'좌우로 고르고 숏패스로 열기',VW/2,236,7.5,'#9fc3e0','center',true)}
 function afterMatch(){
   if(match.story>=0){const i=match.story,ch=STORY[i],win=score[0]>score[1],last=i===STORY.length-1;
     if(win){progress=Math.max(progress,i+1);saveProgress()}
@@ -700,7 +731,8 @@ function update(dt){
     case'cut':cut.t+=dt;if(!cut.snd&&cut.t>1.05){cut.snd=true;cut.out==='goal'?SFX.goal():cut.out==='save'?SFX.save():SFX.bad()}
       if(cut.t>2.2||(cut.t>1.2&&(inp.pa||inp.ptap)))endCut();break;
     case'goal':modeT-=dt;if(modeT<=0)kickoff(cut.concede);break;
-    case'end':modeT-=dt;if(modeT<=0&&(inp.pa||inp.pst||inp.ptap))afterMatch();break;
+    case'end':modeT-=dt;if(modeT<=0&&(inp.pa||inp.pst||inp.ptap))startReward();break;
+    case'reward':updateReward(dt);break;
   }
 }
 
@@ -758,6 +790,12 @@ function drawCut(){
   ctx.strokeStyle=T.f.postO;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(40,70);ctx.lineTo(40,34);ctx.lineTo(120,34);ctx.lineTo(120,70);ctx.stroke();ctx.strokeStyle=T.f.post;ctx.lineWidth=3;ctx.stroke();
   if(t<.9){ctx.strokeStyle=T.f.line;ctx.lineWidth=1;for(let i=0;i<7;i++){const x=((i*37+t*400)%240)-40;line(ctx,x,92+i*10,x+18,92+i*10)}}
   const kt=clamp((t-.35)/.55,0,1),ke=kt*kt*(3-2*kt);chip(c.k.team,c.k.d.num,80+(c.kx-80)*ke,62-(c.out==='save'?ke*4:0),9);
+  if(c.defs.length){const pp=clamp((t-.05)/.3,0,1);
+    c.defs.forEach((d,i)=>{const dir=i?-1:1,bt=.13+i*.1,lx=80+(c.tx-80)*bt,ly=148+(c.ty-148)*bt,ex=lx+dir*11,sx0=ex+dir*40,x=sx0+(ex-sx0)*pp,y=ly;
+      ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1;for(let j=0;j<3;j++)line(ctx,x+dir*10,y-4+j*4,x+dir*22,y-4+j*4);
+      ctx.strokeStyle=d.p.team===0?T.p.f0:'#ffffff';ctx.lineWidth=3.2;line(ctx,x-dir*5,y+5,x-dir*15,y+9);ctx.strokeStyle='#1b1b1b';ctx.lineWidth=1;line(ctx,x-dir*13,y+8,x-dir*16,y+10);
+      ctx.save();ctx.translate(x,y);ctx.rotate(-dir*.45);chip(d.p.team,d.p.d.num,0,0,9);ctx.restore()});
+    if(t>.1&&t<1.05){const lost=Math.round((1-c.press)*100);ctx.fillStyle='rgba(200,30,40,.85)';ctx.fillRect(-10,10,180,16);otxt('수비 '+c.defs.length+'명 블록!'+(lost>0?' 성공률 -'+lost+'%':''),80,18.5,9,'#ffffff','#5a0a10')}}
   chip(c.s.team,c.s.d.num,80,162+(t>.25&&t<.45?-4:0),10);
   const tt=.75-.35*c.pw,bt=clamp((t-.3)/tt,0,1);let bx=80+(c.tx-80)*bt,by=148+(c.ty-148)*bt-Math.sin(bt*Math.PI)*16*(1-.6*c.pw);
   if(c.out==='save'&&bt>=1){const b2=clamp((t-.3-tt)/.5,0,1);by+=b2*22;bx+=(c.tx<80?-1:1)*b2*14}
@@ -1091,7 +1129,7 @@ function draw(){
   ctx.setTransform(R,0,0,R,0,0);ctx.fillStyle=G[3];ctx.fillRect(0,0,VW,VH);
   const menu=MENUS.includes(mode);if(menu){ctx.save();ctx.translate(0,MOFF)}
   switch(mode){case'title':drawTitle();break;case'main':drawMain();break;case'story':drawStory();break;case'team':drawTeamList('내 팀 고르기');break;
-    case'opp':drawTeamList('상대 팀 고르기');break;case'diff':drawDiff();break;case'theme':drawTheme();break;case'squad':drawSquad();break;case'cards':drawCards();break;case'dialog':drawDialog();break;default:drawMatch()}
+    case'opp':drawTeamList('상대 팀 고르기');break;case'diff':drawDiff();break;case'theme':drawTheme();break;case'squad':drawSquad();break;case'cards':drawCards();break;case'reward':drawReward();break;case'dialog':drawDialog();break;default:drawMatch()}
   if(menu)ctx.restore();
   if(toasts.length&&['story','opp','cards'].includes(mode)){const t=toasts[toasts.length-1];ctx.fillStyle=G[0];ctx.fillRect(20,VH/2-10,200,20);txt(t.text,VW/2,VH/2,9,G[3],'center',true)}
   if(help)drawHelp();
