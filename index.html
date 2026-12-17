@@ -608,14 +608,16 @@ function planTeam(t,dt){
     if(b.from.team!==t){const c=near(b.tx,b.ty,b.recv);if(c&&hyp(c.x-b.tx,c.y-b.ty)<90)task(c,b.tx,b.ty,'ball',true)}}
   // 4) 수비: 1명 압박, 1명 커버, 나머지는 위험한 상대부터 골대 쪽에 붙어 마크
   if(def&&car&&!gkBall){const og=ownGoalY(t),dx=FW/2-car.x,dy=og-car.y,d=hyp(dx,dy)||1,ux=dx/d,uy=dy/d;
-    const sorted=avail.filter(p=>!p.task).sort((a,c)=>dist(a,car)-dist(c,car)),userPress=t===0&&ctrl&&!uAuto&&dist(ctrl,car)<15; // 내 수비수가 실제로 붙어 있을 때만 AI가 압박을 양보
-    if(!userPress)task(sorted.shift(),car.x+car.vx*.25+ux*4,car.y+car.vy*.25+uy*4,'press',true); // 움직이는 방향을 예측해 앞을 막음
-    if(hyp(car.x-FW/2,car.y-og)<110){const s2=sorted.shift();if(s2)task(s2,car.x+(car.x<FW/2?1:-1)*9+ux*3,car.y+uy*3,'press',true)} // 골대 110칸 안: 두 명이 협력 수비
+    const sorted=avail.filter(p=>!p.task).sort((a,c)=>dist(a,car)-dist(c,car)),ourHalf=Math.abs(car.y-og)<FH/2;
+    const userPress=t===0&&ctrl&&!uAuto&&dist(ctrl,car)<25&&(()=>{const vx=car.x-ctrl.x,vy=car.y-ctrl.y,vl=hyp(vx,vy)||1;return(inp.x*vx+inp.y*vy)/vl>.5})(); // 내 선수가 공 쪽으로 달려갈 때만 AI가 양보
+    if(!userPress)task(sorted.shift(),car.x+car.vx*.25+ux*4,car.y+car.vy*.25+uy*4,'press',true); // 압박: 움직이는 방향을 예측해 붙음 (내 선수와 상관없이 항상 1명)
+    if(ourHalf&&t===0&&ctrl&&!uAuto&&dist(ctrl,car)>20){let ci=sorted.findIndex(p=>p.slot[2]==='DF');if(ci<0)ci=0;const c2=sorted.splice(ci,1)[0];if(c2)task(c2,car.x+ux*14+car.vx*.2,car.y+uy*14+car.vy*.2,'press',true)} // 내가 다른 선수를 조작 중이면: 하프라인 넘어온 상대 앞을 가장 가까운 수비수가 막음
+    if(hyp(car.x-FW/2,car.y-og)<110){const s2=sorted.shift();if(s2)task(s2,car.x+(car.x<FW/2?1:-1)*9+ux*3,car.y+uy*3,'press',true)} // 골대 110칸 안: 한 명 더 협력 수비
     const cv=sorted.shift();if(cv)task(cv,car.x+ux*30,car.y+uy*30,'cover',dist(cv,car)>60);
     const opp=teams[1-t].filter(o=>o.d.pos!=='GK'&&o!==car).sort((a,c)=>Math.abs(a.y-og)-Math.abs(c.y-og));
     for(const o of opp){if(Math.abs(o.y-og)>FH*.62)break;let bst=null,bd=75;
       for(const p of avail){if(p.task||p.slot[2]==='FW')continue;const dd=hyp(p.gx-o.x,p.gy-o.y);if(dd<bd){bd=dd;bst=p}}
-      if(bst){const mx=o.x+(FW/2-o.x)*.08,my=o.y+Math.sign(og-o.y)*12;task(bst,bst.gx*.3+mx*.7,bst.gy*.3+my*.7,'mark',false)}}}
+      if(bst){const mx=o.x+(FW/2-o.x)*.08,my=o.y+Math.sign(og-o.y)*12;task(bst,bst.gx*.3+mx*.7,bst.gy*.3+my*.7,'mark',t===0&&hyp(bst.x-mx,bst.y-my)>12)}}}
   // 5) 공격: 가까운 두 명이 패스 받을 각도를 만들어 줌 (앞 옆 + 뒤 안전한 쪽)
   if(att&&car&&!gkBall){const s=car.x<FW/2?1:-1,sup=avail.filter(p=>!p.task).sort((a,c)=>dist(a,car)-dist(c,car));
     const A=sup[0],B=sup[1];
@@ -677,6 +679,8 @@ function updatePlay(dt){
     if(!ctrl||ctrl.d.pos==='GK'||(switchLock<=0&&near!==ctrl&&dist(near,ball)+18<dist(ctrl,ball)&&(uAuto||dist(ctrl,ball)>150||possFlip||ctrl.lie>0||(dist(near,ball)+40<dist(ctrl,ball)&&dist(ctrl,ball)>20))))ctrl=near; // 다른 수비수가 40칸 이상 더 가까우면 방향키를 누르고 있어도 교체
     if(inp.pa){let n=null;
       if(inp.x||inp.y){let bs=1e9;for(const p of teams[0]){if(p===ctrl||p.d.pos==='GK'||p.lie>0)continue;const dx=p.x-ctrl.x,dy=p.y-ctrl.y,d=hyp(dx,dy)||1,dot=(dx*inp.x+dy*inp.y)/d;if(dot<.5)continue;const sc=d*(1.6-dot);if(sc<bs){bs=sc;n=p}}} // 방향키+숏패스: 그 방향의 가까운 수비수
+      if(!n&&ball.state==='held'&&ball.owner.team===1){const c=ball.owner,fl=hyp(c.fx,c.fy)||1,toward=c.fy/fl>.3||c.vy>10; // 우리 골대(아래) 쪽으로 오는 중
+        if(toward){let bs=1e9;for(const p of teams[0]){if(p===ctrl||p.d.pos==='GK'||p.lie>0)continue;const dx=p.x-c.x,dy=p.y-c.y,d=hyp(dx,dy)||1,dot=(dx*c.fx+dy*c.fy)/(fl*d);if(dot<.3||d>160)continue;const sc=d*(1.6-dot);if(sc<bs){bs=sc;n=p}}}} // 마주 보는(앞을 막는) 수비수
       if(!n){const c=teams[0].filter(p=>p.d.pos!=='GK'&&p.lie<=0).sort((a,b)=>dist(a,ball)-dist(b,ball));n=c[0]===ctrl?c[1]:c[0]}
       if(n){ctrl=n;n.swf=.45;switchLock=.6;idleT=0;SFX.tick()}}}
   // 원터치 패스: 우리 패스가 날아오는 동안 방향키+패스 버튼을 미리 누르면, 받자마자 그쪽으로 바로 패스
