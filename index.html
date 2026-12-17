@@ -288,7 +288,11 @@ function readDir(){
 }
 function clearPressed(){inp.pa=inp.pb=inp.pC=inp.pD=inp.ra=inp.rb=inp.pst=inp.psel=inp.ptap=inp.pu=inp.pd=inp.pl=inp.pr=false}
 let BTN={A:'숏패스',B:'슛하기',C:'롱패스',D:'달리기'};
-function applyBtnNames(){for(const b of 'ABCD'){const el=document.getElementById('n'+b);if(el)el.textContent=BTN[b]}}applyBtnNames();
+/* 버튼 배치: 화면 버튼(왼쪽 A·아래 C)과 키보드(Z·C)에 어떤 동작을 줄지. swapPass=true면 왼쪽=롱패스, 아래=숏패스 */
+let swapPass=true;try{const v=localStorage.getItem('dotsoccer.swapPass');if(v!==null)swapPass=v==='1'}catch(_){}
+const PMAP=b=>swapPass&&(b==='A'||b==='C')?(b==='A'?'C':'A'):b; // 실제 버튼 → 동작(A=숏패스, C=롱패스)
+function setSwapPass(v){swapPass=v;try{localStorage.setItem('dotsoccer.swapPass',v?'1':'0')}catch(_){}releaseAll&&releaseAll();applyBtnNames()}
+function applyBtnNames(){for(const b of 'ABCD'){const el=document.getElementById('n'+b);if(el)el.textContent=BTN[PMAP(b)]}}applyBtnNames();
 const PE={A:'pa',B:'pb',C:'pC',D:'pD'},RE={A:'ra',B:'rb'};
 const press=b=>{if(!inp[b]){inp[b]=true;inp[PE[b]]=true}};
 const release=b=>{if(inp[b]){inp[b]=false;if(RE[b])inp[RE[b]]=true}};
@@ -297,11 +301,11 @@ addEventListener('keydown',e=>{
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   ensureAudio();kb[e.code]=true;if(e.repeat)return;
   if(e.code==='ArrowUp'||e.code==='KeyW')inp.pu=true;if(e.code==='ArrowDown'||e.code==='KeyS')inp.pd=true;if(e.code==='ArrowLeft'||e.code==='KeyA')inp.pl=true;if(e.code==='ArrowRight'||e.code==='KeyD')inp.pr=true;
-  if(KEYMAP[e.code])press(KEYMAP[e.code]);
+  if(KEYMAP[e.code])press(PMAP(KEYMAP[e.code]));
   if(e.code==='Enter'||e.code==='KeyP')inp.pst=true;
   if(e.code==='KeyH'||e.code==='ShiftRight'||e.code==='Backspace')inp.psel=true;
 });
-addEventListener('keyup',e=>{kb[e.code]=false;if(KEYMAP[e.code])release(KEYMAP[e.code])});
+addEventListener('keyup',e=>{kb[e.code]=false;if(KEYMAP[e.code])release(PMAP(KEYMAP[e.code]))});
 const releaseAll=()=>{for(const b of 'ABCD')release(b)};
 addEventListener('blur',()=>{releaseAll();for(const k in kb)kb[k]=false});
 const dp=document.getElementById('dpad'),cross=document.getElementById('cross');let dpId=null;
@@ -316,7 +320,7 @@ function bind(id,down,up){const el=document.getElementById(id);
   const end=()=>{if(el.classList.contains('on')){el.classList.remove('on');up&&up()}};
   ['pointerup','pointercancel','lostpointercapture'].forEach(t=>el.addEventListener(t,end));
   el.addEventListener('contextmenu',e=>e.preventDefault())}
-for(const b of 'ABCD')bind('w'+b,()=>press(b),()=>release(b));
+for(const b of 'ABCD'){let held=b;bind('w'+b,()=>{held=PMAP(b);press(held)},()=>release(held))} // 누른 순간의 동작을 기억해서 같은 동작을 놓음
 bind('wSt',()=>inp.pst=true);bind('wSel',()=>inp.psel=true);
 cv.addEventListener('pointerdown',e=>{e.preventDefault();ensureAudio();const r=cv.getBoundingClientRect();inp.ptap=true;inp.tx=(e.clientX-r.left)/r.width*VW;inp.ty=(e.clientY-r.top)/r.height*VH});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAll();if(mode==='play')mode='paused'}});
@@ -1082,7 +1086,7 @@ function drawDialogInner(){
 }
 function drawHelp(){
   ctx.globalAlpha=.94;ctx.fillStyle=G[0];ctx.fillRect(0,0,VW,VH);ctx.globalAlpha=1;
-  const N=BTN,L=[['조작법',1],['십자키: 이동',0],['['+N.A+'] 꾹 → 놓기: 짧은 땅볼 패스',0],['['+N.C+'] 꾹 → 놓기: 수비 위로 넘기는 패스',0],['  방향키로 받을 선수를 겨누면 정확도↑',2],['  게이지의 밝은 구간에서 놓으면 PERFECT',2],['['+N.B+'] 꾹 → 놓기: 슛 → 정확도 바 멈추기',0],['['+N.D+'] 누르는 동안 빨리 달리기',0],['  공을 몰고 달리면 뺏기기 쉬워요',2],['[수비] '+N.A+' 교체 · '+N.C+' 태클 · '+N.B+' 몸싸움',0],['  붙어 있으면 0.5초마다 자동 뺏기 (드리블로 버팀)',2],['센 패스는 잘 안 끊기지만 멀리 튀고',2],['센 슛은 키퍼가 못 막지만 빗나가기 쉬워요',2],['공이 오는 중 방향키+패스: 원터치 패스',0],['START 일시정지 · SELECT 도움말',2],['키보드: Z 숏 · C 롱 · X 슛 · Space 달리기',2]];
+  const N=BTN,L=[['조작법',1],['십자키: 이동',0],['['+N.A+'] 꾹 → 놓기: 짧은 땅볼 패스',0],['['+N.C+'] 꾹 → 놓기: 수비 위로 넘기는 패스',0],['  방향키로 받을 선수를 겨누면 정확도↑',2],['  게이지의 밝은 구간에서 놓으면 PERFECT',2],['['+N.B+'] 꾹 → 놓기: 슛 → 정확도 바 멈추기',0],['['+N.D+'] 누르는 동안 빨리 달리기',0],['  공을 몰고 달리면 뺏기기 쉬워요',2],['[수비] '+N.A+' 교체 · '+N.C+' 태클 · '+N.B+' 몸싸움',0],['  붙어 있으면 0.5초마다 자동 뺏기 (드리블로 버팀)',2],['센 패스는 잘 안 끊기지만 멀리 튀고',2],['센 슛은 키퍼가 못 막지만 빗나가기 쉬워요',2],['공이 오는 중 방향키+패스: 원터치 패스',0],['START 일시정지 · SELECT 도움말',2],['키보드: Z '+BTN[PMAP('A')].slice(0,1)+' · C '+BTN[PMAP('C')].slice(0,1)+' · X 슛 · Space 달리기',2]];
   L.forEach((l,i)=>txt(l[0],l[1]===1?VW/2:12,16+i*(VH-40)/16,l[1]===1?13:9,l[1]===2?G[2]:G[3],l[1]===1?'center':'left',l[1]===1));
   if(blink(1))txt('아무 버튼이나 눌러 닫기',VW/2,VH-8,8,G[2],'center');
 }
