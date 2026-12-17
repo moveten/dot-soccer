@@ -288,24 +288,32 @@ function readDir(){
 }
 function clearPressed(){inp.pa=inp.pb=inp.pC=inp.pD=inp.ra=inp.rb=inp.pst=inp.psel=inp.ptap=inp.pu=inp.pd=inp.pl=inp.pr=false}
 let BTN={A:'숏패스',B:'슛하기',C:'롱패스',D:'달리기'};
-/* 버튼 배치: 화면 버튼(왼쪽 A·아래 C)과 키보드(Z·C)에 어떤 동작을 줄지. swapPass=true면 왼쪽=롱패스, 아래=숏패스 */
-let swapPass=true;try{const v=localStorage.getItem('dotsoccer.swapPass');if(v!==null)swapPass=v==='1'}catch(_){}
-const PMAP=b=>swapPass&&(b==='A'||b==='C')?(b==='A'?'C':'A'):b; // 실제 버튼 → 동작(A=숏패스, C=롱패스)
-function setSwapPass(v){swapPass=v;try{localStorage.setItem('dotsoccer.swapPass',v?'1':'0')}catch(_){}releaseAll&&releaseAll();applyBtnNames()}
+/* 버튼 설정: pad = 화면 버튼 위치(A 왼쪽·B 오른쪽·C 아래·D 위) → 동작(A 숏패스·B 슛·C 롱패스·D 달리기), key = 동작 → 키보드 키 */
+const BIND_DEF={pad:{A:'C',B:'B',C:'A',D:'D'},key:{A:'KeyC',B:'KeyX',C:'KeyZ',D:'Space'}};
+let BIND=JSON.parse(JSON.stringify(BIND_DEF));
+try{const v=JSON.parse(localStorage.getItem('dotsoccer.bind')||'null');if(v&&v.pad&&v.key)BIND=v;else if(localStorage.getItem('dotsoccer.swapPass')==='0')BIND={pad:{A:'A',B:'B',C:'C',D:'D'},key:{A:'KeyZ',B:'KeyX',C:'KeyC',D:'Space'}}}catch(_){}
+const PMAP=b=>BIND.pad[b]; // 화면 버튼 → 동작
+let KEYL={};function rebuildKeys(){KEYL={};for(const a in BIND.key)KEYL[BIND.key[a]]=a}rebuildKeys();
+function saveBind(){try{localStorage.setItem('dotsoccer.bind',JSON.stringify(BIND))}catch(_){}rebuildKeys();applyBtnNames()}
+const KEY_RESERVED=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Enter','KeyP','KeyH','ShiftRight','Backspace','Escape','Tab'];
+const keyName=c=>!c?'-':c.startsWith('Key')?c.slice(3):c.startsWith('Digit')?c.slice(5):c==='Space'?'Space':c==='ShiftLeft'?'Shift':c.replace('Left','').replace('Right','');
+function assignPad(act,phys){const cur=Object.keys(BIND.pad).find(k=>BIND.pad[k]===act),other=BIND.pad[phys];BIND.pad[phys]=act;if(cur&&cur!==phys)BIND.pad[cur]=other;saveBind()} // 이미 쓰던 버튼이면 서로 자리 바꿈
+function assignKey(act,code){const prev=BIND.key[act],other=KEYL[code];BIND.key[act]=code;if(other&&other!==act)BIND.key[other]=prev;saveBind()}
 function applyBtnNames(){for(const b of 'ABCD'){const el=document.getElementById('n'+b);if(el)el.textContent=BTN[PMAP(b)]}}applyBtnNames();
 const PE={A:'pa',B:'pb',C:'pC',D:'pD'},RE={A:'ra',B:'rb'};
 const press=b=>{if(!inp[b]){inp[b]=true;inp[PE[b]]=true}};
 const release=b=>{if(inp[b]){inp[b]=false;if(RE[b])inp[RE[b]]=true}};
-const KEYMAP={KeyZ:'A',KeyJ:'A',KeyX:'B',KeyK:'B',KeyC:'C',KeyL:'C',Space:'D',ShiftLeft:'D'};
+
 addEventListener('keydown',e=>{
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   ensureAudio();kb[e.code]=true;if(e.repeat)return;
+  if(kListen>0&&mode==='keys'){if(!KEY_RESERVED.includes(e.code)){assignKey(KEY_ACTS[kSel],e.code);kListen=0;SFX.good();toast(BTN[KEY_ACTS[kSel]]+' → '+keyName(e.code)+' 키',.9)}return}
   if(e.code==='ArrowUp'||e.code==='KeyW')inp.pu=true;if(e.code==='ArrowDown'||e.code==='KeyS')inp.pd=true;if(e.code==='ArrowLeft'||e.code==='KeyA')inp.pl=true;if(e.code==='ArrowRight'||e.code==='KeyD')inp.pr=true;
-  if(KEYMAP[e.code])press(PMAP(KEYMAP[e.code]));
+  if(KEYL[e.code])press(KEYL[e.code]);
   if(e.code==='Enter'||e.code==='KeyP')inp.pst=true;
   if(e.code==='KeyH'||e.code==='ShiftRight'||e.code==='Backspace')inp.psel=true;
 });
-addEventListener('keyup',e=>{kb[e.code]=false;if(KEYMAP[e.code])release(PMAP(KEYMAP[e.code]))});
+addEventListener('keyup',e=>{kb[e.code]=false;if(KEYL[e.code])release(KEYL[e.code])});
 const releaseAll=()=>{for(const b of 'ABCD')release(b)};
 addEventListener('blur',()=>{releaseAll();for(const k in kb)kb[k]=false});
 const dp=document.getElementById('dpad'),cross=document.getElementById('cross');let dpId=null;
@@ -320,7 +328,7 @@ function bind(id,down,up){const el=document.getElementById(id);
   const end=()=>{if(el.classList.contains('on')){el.classList.remove('on');up&&up()}};
   ['pointerup','pointercancel','lostpointercapture'].forEach(t=>el.addEventListener(t,end));
   el.addEventListener('contextmenu',e=>e.preventDefault())}
-for(const b of 'ABCD'){let held=b;bind('w'+b,()=>{held=PMAP(b);press(held)},()=>release(held))} // 누른 순간의 동작을 기억해서 같은 동작을 놓음
+for(const b of 'ABCD'){let held=null;bind('w'+b,()=>{if(kListen>0&&mode==='keys'){assignPad(KEY_ACTS[kSel],b);kListen=0;held=null;SFX.good();toast(BTN[KEY_ACTS[kSel]]+' → '+KPOS_NAME[b]+' 버튼',.9);return}held=PMAP(b);press(held)},()=>{if(held)release(held);held=null})} // 누른 순간의 동작을 기억해서 같은 동작을 놓음
 bind('wSt',()=>inp.pst=true);bind('wSel',()=>inp.psel=true);
 cv.addEventListener('pointerdown',e=>{e.preventDefault();ensureAudio();const r=cv.getBoundingClientRect();inp.ptap=true;inp.tx=(e.clientX-r.left)/r.width*VW;inp.ty=(e.clientY-r.top)/r.height*VH});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAll();if(mode==='play')mode='paused'}});
@@ -734,9 +742,11 @@ function update(dt){
   let r;
   switch(mode){
     case'title':if(inp.pa||inp.pst||inp.ptap||inp.pb){mode='main';sel=0;SFX.tick()}break;
-    case'main':r=listInput(4,MENU.y0,MENU.h);if(r===0){mode='story';sel=Math.min(progress,STORY.length-1);SFX.good()}else if(r===1){mode='team';sel=pickU;SFX.good()}else if(r===2){mode='cards';cTeam=match.u||0;cSel=0;cModal=null;SFX.good()}else if(r===3){mode='theme';sel=THEME_KEYS.indexOf(themeKey);SFX.good()}else if(r===-2)mode='title';break;
+    case'main':r=listInput(4,MENU.y0,MENU.h);if(r===0){mode='story';sel=Math.min(progress,STORY.length-1);SFX.good()}else if(r===1){mode='team';sel=pickU;SFX.good()}else if(r===2){mode='cards';cTeam=match.u||0;cSel=0;cModal=null;SFX.good()}else if(r===3){mode='settings';sel=0;SFX.good()}else if(r===-2)mode='title';break;
     case'cards':updateCards(dt);break;
-    case'theme':r=listInput(3,64,52);if(inp.pu||inp.pd)setTheme(THEME_KEYS[sel]);if(r>=0){setTheme(THEME_KEYS[r]);SFX.good();mode='main';sel=3}else if(r===-2){mode='main';sel=3}break;
+    case'settings':r=listInput(2,64,52);if(r===0){mode='theme';sel=THEME_KEYS.indexOf(themeKey);SFX.good()}else if(r===1){mode='keys';kSel=0;kListen=0;SFX.good()}else if(r===-2){mode='main';sel=3}break;
+    case'keys':updateKeys(dt);break;
+    case'theme':r=listInput(3,64,52);if(inp.pu||inp.pd)setTheme(THEME_KEYS[sel]);if(r>=0){setTheme(THEME_KEYS[r]);SFX.good();mode='settings';sel=0}else if(r===-2){mode='settings';sel=0}break;
     case'story':r=listInput(STORY.length,40,27);if(r>=0){if(r<=progress){SFX.good();startChapter(r)}else{SFX.bad();toast('앞 장을 먼저 이겨야 해요',1)}}else if(r===-2){mode='main';sel=0}break;
     case'team':r=listInput(TEAMS.length,34,27);if(r>=0){pickU=r;mode='opp';sel=pickC===r?(r+1)%TEAMS.length:pickC;SFX.good()}else if(r===-2){mode='main';sel=1}break;
     case'opp':r=listInput(TEAMS.length,34,27);if(r>=0){if(r===pickU){SFX.bad();break}pickC=r;mode='diff';sel=diff;SFX.good()}else if(r===-2){mode='team';sel=pickU}break;
@@ -1044,7 +1054,7 @@ function drawList(title,sub,items,y0,h,lockFrom){
 const MENU_LAYOUT='B',MENU=MENU_LAYOUT==='B'?{y0:100,h:37}:{y0:100,h:32};
 function drawMain(){
   drawTitle();ctx.fillStyle=G[3];ctx.fillRect(9,86,222,164); // 타이틀 잔디를 덮음 (좌우 1칸 여유: 가장자리 선 비침 방지)
-  const items=[['스토리 모드','꼴찌 팀 블랙 FC의 우승 도전 ('+Math.min(progress,STORY.length)+'/'+STORY.length+')'],['친선 경기','8개 팀 중 골라 한 판'],['카드함','선수 카드 모으고 강화하기'],['화면 색','지금: '+T.name]];
+  const items=[['스토리 모드','꼴찌 팀 블랙 FC의 우승 도전 ('+Math.min(progress,STORY.length)+'/'+STORY.length+')'],['친선 경기','8개 팀 중 골라 한 판'],['카드함','선수 카드 모으고 강화하기'],['설정','화면 색 · 버튼 설정']];
   const bh=MENU.h-3,cy=bh/2;
   items.forEach((it,i)=>{const y=MENU.y0+i*MENU.h,on=i===sel;if(on){ctx.fillStyle=G[0];ctx.fillRect(20,y,200,bh)}else{ctx.strokeStyle=G[1];ctx.lineWidth=.8;ctx.strokeRect(20.5,y+.5,199,bh-1)}
     txt((on?'▶ ':'  ')+it[0],30,y+cy-4.5,11,on?G[3]:G[0],'left',true);txt(it[1],42,y+cy+6.5,8,on?G[2]:G[1],'left')});
@@ -1102,7 +1112,7 @@ function drawDialogInner(){
 }
 function drawHelp(){
   ctx.globalAlpha=.94;ctx.fillStyle=G[0];ctx.fillRect(0,0,VW,VH);ctx.globalAlpha=1;
-  const N=BTN,L=[['조작법',1],['십자키: 이동',0],['['+N.A+'] 꾹 → 놓기: 짧은 땅볼 패스',0],['['+N.C+'] 꾹 → 놓기: 수비 위로 넘기는 패스',0],['  방향키로 받을 선수를 겨누면 정확도↑',2],['  게이지의 밝은 구간에서 놓으면 PERFECT',2],['['+N.B+'] 꾹 → 놓기: 슛 → 정확도 바 멈추기',0],['['+N.D+'] 누르는 동안 빨리 달리기',0],['  공을 몰고 달리면 뺏기기 쉬워요',2],['[수비] '+N.A+' 교체 · '+N.C+' 태클 · '+N.B+' 몸싸움',0],['  붙어 있으면 0.5초마다 자동 뺏기 (드리블로 버팀)',2],['센 패스는 잘 안 끊기지만 멀리 튀고',2],['센 슛은 키퍼가 못 막지만 빗나가기 쉬워요',2],['공이 오는 중 방향키+패스: 원터치 패스',0],['START 일시정지 · SELECT 도움말',2],['키보드: Z '+BTN[PMAP('A')].slice(0,1)+' · C '+BTN[PMAP('C')].slice(0,1)+' · X 슛 · Space 달리기',2]];
+  const N=BTN,L=[['조작법',1],['십자키: 이동',0],['['+N.A+'] 꾹 → 놓기: 짧은 땅볼 패스',0],['['+N.C+'] 꾹 → 놓기: 수비 위로 넘기는 패스',0],['  방향키로 받을 선수를 겨누면 정확도↑',2],['  게이지의 밝은 구간에서 놓으면 PERFECT',2],['['+N.B+'] 꾹 → 놓기: 슛 → 정확도 바 멈추기',0],['['+N.D+'] 누르는 동안 빨리 달리기',0],['  공을 몰고 달리면 뺏기기 쉬워요',2],['[수비] '+N.A+' 교체 · '+N.C+' 태클 · '+N.B+' 몸싸움',0],['  붙어 있으면 0.5초마다 자동 뺏기 (드리블로 버팀)',2],['센 패스는 잘 안 끊기지만 멀리 튀고',2],['센 슛은 키퍼가 못 막지만 빗나가기 쉬워요',2],['공이 오는 중 방향키+패스: 원터치 패스',0],['START 일시정지 · SELECT 도움말',2],['키보드: '+'ACBD'.split('').map(a=>keyName(BIND.key[a])+' '+BTN[a].slice(0,2)).join(' · '),2]];
   L.forEach((l,i)=>txt(l[0],l[1]===1?VW/2:12,16+i*(VH-40)/16,l[1]===1?13:9,l[1]===2?G[2]:G[3],l[1]===1?'center':'left',l[1]===1));
   if(blink(1))txt('아무 버튼이나 눌러 닫기',VW/2,VH-8,8,G[2],'center');
 }
@@ -1146,14 +1156,45 @@ function drawCards(){const T0=TEAMS[cTeam],ps=T0.players;let tot=0;for(const d o
   ctx.fillStyle=can?'#d6336c':'#b8c0ca';ctx.fillRect(30,196,88,28);txt(max?'최대 강화':can?'강화하기':'카드 부족',74,210.5,10,'#ffffff','center',true);
   ctx.strokeStyle='#5a6b7d';ctx.lineWidth=1;ctx.strokeRect(126.5,196.5,83,27);txt('취소',168,210.5,10,'#5a6b7d','center',true);
   txt('숏패스 강화 · 슛 취소',VW/2,234,7,'#5a6b7d','center',true)}
-const MENUS=['title','main','story','team','opp','diff','theme','squad'];
+
+/* ===== 설정 · 버튼 설정 (A안: 목록에서 누르기) ===== */
+const KEY_ACTS=['A','C','B','D'],KPOS_NAME={A:'왼쪽',B:'오른쪽',C:'아래',D:'위'},KPOS={D:[0,-1],A:[-1,0],B:[1,0],C:[0,1]};
+let kSel=0,kListen=0;
+function drawSettings(){txt('설정',VW/2,18,13,G[0],'center',true);
+  [['화면 색','지금: '+T.name],['버튼 설정','화면 버튼 · 키보드 배치 바꾸기']].forEach((it,i)=>{const y=64+i*52,on=i===sel;
+    ctx.fillStyle=on?G[0]:G[3];ctx.fillRect(8,y,224,48);ctx.strokeStyle=on?G[0]:G[1];ctx.lineWidth=1;ctx.strokeRect(8.5,y+.5,223,47);
+    txt((on?'▶ ':'')+it[0],20,y+17,12,on?G[3]:G[0],'left',true);txt(it[1],32,y+34,8,on?G[2]:G[1],'left')});
+  txt(BTN.B+' 뒤로',VW/2,232,8,G[1],'center')}
+function updateKeys(dt){
+  if(kListen>0){kListen-=dt;if(kListen<=0)toast('설정 취소',.6);return} // 대기 중: 다음 버튼/키 입력은 입력 처리부에서 받음 (5초 지나면 취소)
+  if(inp.pu){kSel=(kSel+4)%5;SFX.tick()}if(inp.pd){kSel=(kSel+1)%5;SFX.tick()}
+  let go=false;if(inp.ptap){const i=Math.floor((inp.ty-MOFF-42)/26);if(i>=0&&i<4){if(i===kSel)go=true;else{kSel=i;SFX.tick()}}else if(inp.ty-MOFF>244&&inp.ty-MOFF<264){kSel=4;go=true}}
+  else if(inp.pa)go=true;else if(inp.pb){mode='settings';sel=1;return}
+  if(!go)return;if(kSel===4){BIND=JSON.parse(JSON.stringify(BIND_DEF));saveBind();SFX.good();toast('기본값으로 되돌렸어요',.9);return}
+  kListen=5;SFX.tick()}
+function padDiagK(cx,cy,r,pulse){const col={A:'#a3285b',B:'#c22640',C:'#a3285b',D:'#4b4f7c'},act=KEY_ACTS[kSel],cur=Object.keys(BIND.pad).find(k=>BIND.pad[k]===act);
+  for(const k of 'ABCD'){const [dx,dy]=KPOS[k],x=cx+dx*r*1.15,y=cy+dy*r*1.15,on=pulse?blink(3):(kSel<4&&k===cur);
+    if(on){ctx.strokeStyle='#ffd84a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,r*.62+3,0,7);ctx.stroke()}
+    circ(x,y+1.5,r*.62,'rgba(0,0,0,.35)');circ(x,y,r*.62,col[k]);txt(BTN[BIND.pad[k]],x,y+.5,7,'#fde3ee','center',true)}}
+function drawKeys(){txt('버튼 설정',VW/2,14,13,G[0],'center',true);
+  txt('동작',22,34,7.5,G[1],'left',true);txt('화면 버튼',150,34,7.5,G[1],'center',true);txt('키보드',206,34,7.5,G[1],'center',true);
+  KEY_ACTS.forEach((a,i)=>{const y=42+i*26,on=i===kSel,ls=kListen>0&&on,phys=Object.keys(BIND.pad).find(k=>BIND.pad[k]===a);
+    ctx.fillStyle=on?G[0]:G[3];ctx.fillRect(10,y,220,23);if(!on){ctx.strokeStyle=G[1];ctx.lineWidth=.8;ctx.strokeRect(10.5,y+.5,219,22)}
+    txt(BTN[a],20,y+12,10,on?G[3]:G[0],'left',true);
+    if(ls){if(blink(2.5)){ctx.fillStyle='#ffd84a';ctx.fillRect(110,y+4,118,15)}txt('버튼이나 키를 누르세요…',169,y+12,8,blink(2.5)?G[0]:'#ffd84a','center',true)}
+    else{ctx.fillStyle=on?G[1]:G[2];ctx.fillRect(118,y+4,64,15);txt(KPOS_NAME[phys]+' 버튼',150,y+12,8,on?G[3]:G[0],'center',true);ctx.fillStyle=on?G[1]:G[2];ctx.fillRect(190,y+4,32,15);txt(keyName(BIND.key[a]),206,y+12,8,on?G[3]:G[0],'center',true)}});
+  padDiagK(VW/2,182,17,kListen>0);
+  txt(kListen>0?BTN[KEY_ACTS[kSel]]+'에 쓸 버튼을 눌러요 · '+Math.ceil(kListen)+'초 뒤 취소':'↑↓ 고르기 · '+BTN.A+' 누른 뒤 원하는 버튼 누르기',VW/2,226,7,G[1],'center',true);
+  txt('이미 쓰는 버튼이면 두 동작이 자리를 바꿔요',VW/2,238,7,G[1],'center',true);
+  const on=kSel===4;ctx.fillStyle=on?G[0]:G[3];ctx.fillRect(80,246,80,16);ctx.strokeStyle=G[1];ctx.lineWidth=.8;ctx.strokeRect(80.5,246.5,79,15);txt('기본값으로',120,254,7.5,on?G[3]:G[0],'center',true)}
+const MENUS=['title','main','story','team','opp','diff','theme','squad','settings','keys'];
 function draw(){
   ctx.setTransform(R,0,0,R,0,0);ctx.fillStyle=G[3];ctx.fillRect(0,0,VW,VH);
   const menu=MENUS.includes(mode);if(menu){ctx.save();ctx.translate(0,MOFF)}
   switch(mode){case'title':drawTitle();break;case'main':drawMain();break;case'story':drawStory();break;case'team':drawTeamList('내 팀 고르기');break;
-    case'opp':drawTeamList('상대 팀 고르기');break;case'diff':drawDiff();break;case'theme':drawTheme();break;case'squad':drawSquad();break;case'cards':drawCards();break;case'reward':drawReward();break;case'dialog':drawDialog();break;default:drawMatch()}
+    case'opp':drawTeamList('상대 팀 고르기');break;case'diff':drawDiff();break;case'theme':drawTheme();break;case'settings':drawSettings();break;case'keys':drawKeys();break;case'squad':drawSquad();break;case'cards':drawCards();break;case'reward':drawReward();break;case'dialog':drawDialog();break;default:drawMatch()}
   if(menu)ctx.restore();
-  if(toasts.length&&['story','opp','cards'].includes(mode)){const t=toasts[toasts.length-1];ctx.fillStyle=G[0];ctx.fillRect(20,VH/2-10,200,20);txt(t.text,VW/2,VH/2,9,G[3],'center',true)}
+  if(toasts.length&&['story','opp','cards','keys'].includes(mode)){const t=toasts[toasts.length-1];ctx.fillStyle=G[0];ctx.fillRect(20,VH/2-10,200,20);txt(t.text,VW/2,VH/2,9,G[3],'center',true)}
   if(help)drawHelp();
 }
 let last=performance.now();
