@@ -358,7 +358,7 @@ function speed(p){const run=p===ctrl?(sprinting(p)?(ball.owner===p?1.3:1.45):1):
 function toast(text,dur=1,big=false){toasts.push({text,t:dur,big});if(toasts.length>3)toasts.shift()}
 const BODY_D=16,BODY_SLOW=[1.2,.5]; // 몸싸움 거리, 상대가 느려지는 시간(게임 초): [이겼을 때, 졌을 때]
 function bodyCheck(a,t){a.bcd=.8;const ch=bodyChance(a,t),pc=Math.round(ch*100)+'%',hasBall=ball.state==='held'&&ball.owner===t;
-  t.flash=.6; // 몸싸움 연출: 당한 선수만 번쩍임 (주변 이펙트 없음)
+  t.flash=.6;t.shake=.4;a.shake=.2;fxHit((t.x+a.x)/2,(t.y+a.y)/2,'쿵!',BODY_FX); // 번쩍임·흔들림·불꽃·'쿵!' (외곽선 테두리는 없음)
   if(Math.random()<ch){t.slow=BODY_SLOW[0];if(hasBall){t.stun=.5;setOwner(a);toast('몸싸움 승리! 공 뺏음 '+pc,.9);SFX.steal()}else{t.stun=.3;t.vx*=.3;t.vy*=.3;toast('몸싸움 승리! 상대 느려짐 '+pc,.8);SFX.good()}}
   else{t.slow=BODY_SLOW[1];a.stun=.25;toast('몸싸움 밀림 '+pc,.7);SFX.bad()}}
 function bodyChance(d,car){return clamp(.25+(d.d.df-car.d.drb)*.006+(d.d.spd-car.d.spd)*.002,.08,.6)}
