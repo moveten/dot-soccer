@@ -402,12 +402,12 @@ const MARK_D=15; // 수비수가 이 거리(칸) 안에 붙으면 드리블 감�
 function markSlow(p){let n=0;for(const o of teams[1-p.team])if(hyp(o.x-p.x,o.y-p.y)<MARK_D&&++n>=2)break;return n>=2?.7:n===1?.8:1}
 function toast(text,dur=1,big=false){toasts.push({text,t:dur,big});if(toasts.length>3)toasts.shift()}
 const BODY_D=16,BODY_SLOW=[1.2,.5]; // 몸싸움 거리, 상대가 느려지는 시간(게임 초): [이겼을 때, 졌을 때]
-function bodyCheck(a,t){a.bcd=.8;const dir=bodyDir(a,t),ch=bodyChance(a,t),pc=BODY_DIR_NAME[dir]+' '+Math.round(ch*100)+'%',hasBall=ball.state==='held'&&ball.owner===t;
+function bodyCheck(a,t,ai){a.bcd=.8;const dir=bodyDir(a,t),ch=bodyChance(a,t),pc=BODY_DIR_NAME[dir]+' '+Math.round(ch*100)+'%',hasBall=ball.state==='held'&&ball.owner===t;
   t.flash=.6;t.shake=.4;a.shake=.2;fxHit((t.x+a.x)/2,(t.y+a.y)/2,'쿵!',BODY_FX); // 번쩍임·흔들림·불꽃·'쿵!' (외곽선 테두리는 없음)
   if(dir==='back'&&a.team===0&&Math.random()<.35){const r=Math.random(),o={foul:r<.05?'red':r<.4?'yellow':'warn'};if(o.foul==='warn'&&a.warn>=1)o.foul='yellow';if(o.foul==='yellow'&&a.yc>=1)o.foul='red2';
     a.stun=.4;toast('뒤에서 밀어서 반칙!',.9);SFX.bad();applyFoul(a,t,o);return} // 뒤에서 몸싸움: 35% 반칙
-  if(Math.random()<ch){t.slow=BODY_SLOW[0];if(hasBall){t.stun=.5;setOwner(a);toast('몸싸움 승리! 공 뺏음 '+pc,.9);SFX.steal()}else{t.stun=.3;t.vx*=.3;t.vy*=.3;toast('몸싸움 승리! 상대 느려짐 '+pc,.8);SFX.good()}}
-  else{t.slow=BODY_SLOW[1];a.stun=.25;toast('몸싸움 밀림 '+pc,.7);SFX.bad()}}
+  if(Math.random()<ch){t.slow=BODY_SLOW[0];if(hasBall){t.stun=.5;setOwner(a);toast(ai?'#'+a.d.num+' '+a.d.name+' 몸싸움으로 뺏음!':'몸싸움 승리! 공 뺏음 '+pc,.9);SFX.steal()}else{t.stun=.3;t.vx*=.3;t.vy*=.3;if(!ai){toast('몸싸움 승리! 상대 느려짐 '+pc,.8);SFX.good()}}}
+  else{t.slow=BODY_SLOW[1];a.stun=.25;if(!ai){toast('몸싸움 밀림 '+pc,.7);SFX.bad()}}}
 function bodyDir(d,car){const fl=hyp(car.fx,car.fy)||1,vx=d.x-car.x,vy=d.y-car.y,vl=hyp(vx,vy)||1,dot=(car.fx*vx+car.fy*vy)/(fl*vl);return dot>.35?'front':dot<-.35?'back':'side'} // 상대가 향하는 쪽 기준
 const BODY_DIR={front:.10,side:.05,back:-.10},BODY_DIR_NAME={front:'정면',side:'옆',back:'뒤'};
 function bodyChance(d,car){return clamp(.25+(d.d.df-car.d.drb)*.006+(d.d.spd-car.d.spd)*.002+BODY_DIR[bodyDir(d,car)],.05,.7)}
@@ -432,7 +432,7 @@ function buildMatch(u,c,d){
     T.players.forEach((d0,i)=>{const dd={...d0};
       if(t===1)for(const k of KEYS)if(k!=='gk'||dd.pos==='GK')dd[k]=clamp(Math.round(dd[k]*DIFF[d].cpu),1,99);
       if(t===0){const lv=((CARDS[T.id]||{})[dd.num]||{}).l||0;dd.lv=lv;if(lv)for(const k of KEYS)if(k!=='gk'||dd.pos==='GK')dd[k]=Math.min(99,dd[k]+lv)} // 강화: 단계마다 능력치 전부 +1
-      const p={team:t,i,d:dd,slot:Fm[i],tid:T.id,x:0,y:0,vx:0,vy:0,fx:0,fy:atk(t),stun:0,cd:0,bcd:0,flash:0,shake:0,slow:0,warn:0,yc:0,lie:0,slideT:0,slT0:0,slHit:false,slS:null,tkCd:0,svx:0,svy:0,swf:0,sp:1,dash:0,dashCd:0,safe:0,think:0,hold:0,img:portrait(T.id+'#'+dd.num,t,T.kit)};
+      const p={team:t,i,d:dd,slot:Fm[i],tid:T.id,x:0,y:0,vx:0,vy:0,fx:0,fy:atk(t),stun:0,cd:0,bcd:0,flash:0,shake:0,slow:0,warn:0,yc:0,lie:0,aiT:0,slideT:0,slT0:0,slHit:false,slS:null,tkCd:0,svx:0,svy:0,swf:0,sp:1,dash:0,dashCd:0,safe:0,think:0,hold:0,img:portrait(T.id+'#'+dd.num,t,T.kit)};
       players.push(p);teams[t].push(p)})});
   calcRoleMean();
 }
@@ -473,6 +473,12 @@ function startSlide(t){let dx,dy;const car=ball.state==='held'&&ball.owner.team!
   if(car&&dist(t,car)<SLIDE_AIM){dx=ball.x+car.vx*.12-t.x;dy=ball.y+car.vy*.12-t.y}
   else if(t===ctrl&&(inp.x||inp.y)){dx=inp.x;dy=inp.y}else{dx=t.fx;dy=t.fy}
   const d=hyp(dx,dy)||1;t.fx=dx/d;t.fy=dy/d;t.svx=t.fx*SLIDE_V;t.svy=t.fy*SLIDE_V;t.slideT=t.slT0=SLIDE_T;t.slHit=false;t.slS={x:t.x,y:t.y};t.tkCd=SLIDE_CD;SFX.tick()}
+/* 우리 AI 수비수(압박 담당)가 스스로 몸싸움·슬라이딩 태클 시도: 뒤에서는 안 함 */
+const AI_DEF={cd:.4,body:.6,slide:.35,slideMin:.3};
+function aiDefend(p){if(ball.state!=='held'||ball.owner.team===p.team||p.aiT>0||p.stun>0||p.lie>0)return;const c=ball.owner;if(c.d.pos==='GK'||c.safe>.3)return; // 슬라이딩은 도착까지 시간이 걸리니 보호 시간이 거의 끝나면 미리 출발
+  p.aiT=AI_DEF.cd;const d=dist(p,c);if(bodyDir(p,c)==='back')return;
+  if(d<BODY_D&&c.safe<=0&&p.bcd<=0&&Math.random()<AI_DEF.body){bodyCheck(p,c,true);return}
+  if(d>12&&d<40&&p.tkCd<=0&&Math.random()<AI_DEF.slide&&slideChance(p,c)>AI_DEF.slideMin)startSlide(p)}
 function slideChance(t,c){return clamp(.45+(t.d.df-c.d.drb)*.008+SLIDE_DIR[bodyDir(t,c)],.1,.9)}
 function slideContact(t){const fx=t.x+t.fx*7,fy=t.y+t.fy*7;
   if(ball.state==='loose'&&ball.z<6&&hyp(ball.x-fx,ball.y-fy)<10){t.slHit=true;ball.vx=t.fx*90;ball.vy=t.fy*90;fxHit(ball.x,ball.y,'');SFX.steal();return}
@@ -481,11 +487,11 @@ function slideContact(t){const fx=t.x+t.fx*7,fy=t.y+t.fy*7;
   t.slHit=true;const dir=bodyDir(t,c),ch=slideChance(t,c);
   if(Math.random()<ch){c.stun=.5;c.shake=.35;ball.state='loose';ball.owner=null;ball.vx=t.fx*90+t.fy*15;ball.vy=t.fy*90-t.fx*15;fxHit(c.x,c.y,'태클 성공!');SFX.steal();
     for(let i=0;i<10;i++){const a=Math.atan2(t.fy,t.fx)+rnd(-1.2,1.2),v=rnd(30,70);fxAdd({k:'chunk',x:ball.x,y:ball.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:rnd(.35,.6),c:i%3})}
-    HS={t:SLIDE_HS,x:(t.x+c.x)/2,y:(t.y+c.y)/2,ux:t.fx,uy:t.fy};return}
+    if(t===ctrl)HS={t:SLIDE_HS,x:(t.x+c.x)/2,y:(t.y+c.y)/2,ux:t.fx,uy:t.fy};return}
   if(Math.random()<SLIDE_FOUL[dir]){const cx=tackleContext(t,c),sev={front:.1,side:.25,back:.6}[dir]+(cx.counter?.3:0),r=Math.random(),pr=clamp((sev-.35)*.9,0,.85),py=clamp(.25+sev*.5,0,.9);
     const o={foul:r<pr?'red':r<pr+py?'yellow':'warn'};if(o.foul==='warn'&&t.warn>=1)o.foul='yellow';if(o.foul==='yellow'&&t.yc>=1)o.foul='red2';
     t.slideT=Math.min(t.slideT,.05);applyFoul(t,c,o);return}
-  toast('태클 실패',.5)}
+  if(t===ctrl)toast('태클 실패',.5)}
 function drawHitStop(){if(HS.t<=0)return;const fr=1-HS.t/SLIDE_HS,Z=1+.5*Math.pow(Math.sin(Math.PI*Math.min(1,fr*1.6)),.6)*(fr<.8?1:(1-fr)/.2),cv=ctx.canvas,sc=cv.width/VW;
   const cx=SX(HS.x),cy=SY(HS.y),sw=V.w/Z,sh=V.h/Z,sx0=clamp(cx-sw/2,V.x,V.x+V.w-sw),sy0=clamp(cy-sh/2,V.y,V.y+V.h-sh),zx=V.x+(cx-sx0)*Z,zy=V.y+(cy-sy0)*Z;
   ctx.save();ctx.beginPath();ctx.rect(V.x,V.y,V.w,V.h);ctx.clip();ctx.imageSmoothingEnabled=false;ctx.drawImage(cv,sx0*sc,sy0*sc,sw*sc,sh*sc,V.x,V.y,V.w,V.h);
@@ -722,7 +728,7 @@ function updatePlay(dt){
   for(const p of players){
     {const runT=STA_RUN[0]+p.d.sta*STA_RUN[1],sp=hyp(p.vx,p.vy); // 달리기: 체력 소모 / 그 외: 회복
      if((p===ctrl&&inp.D&&sp>5)||(p!==ctrl&&p.run&&sp>40))p.sp=Math.max(0,p.sp-dt/runT*(p===ctrl?1:.6));else p.sp=Math.min(1,p.sp+dt*(.06+p.d.sta*.0006))}
-    p.stun-=dt;p.slow-=dt;p.cd-=dt;p.bcd-=dt;p.flash-=dt;p.shake-=dt;p.lie-=dt;p.swf-=dt;p.dash-=dt;p.dashCd-=dt;p.safe-=dt;p.tkCd-=dt;
+    p.stun-=dt;p.slow-=dt;p.cd-=dt;p.bcd-=dt;p.flash-=dt;p.shake-=dt;p.lie-=dt;p.swf-=dt;p.dash-=dt;p.dashCd-=dt;p.safe-=dt;p.tkCd-=dt;p.aiT-=dt;if(p.team===0&&p.task==='press'&&(p!==ctrl||uAuto)&&p.slideT<=0)aiDefend(p);
     if(p.slideT>0){p.slideT-=dt;const k=Math.max(0,p.slideT/(p.slT0||.3));p.vx=p.svx*(.15+.85*k);p.vy=p.svy*(.15+.85*k);if(Math.random()<.7)fxAdd({k:'dirt',x:p.x-p.fx*4+rnd(-2,2),y:p.y-p.fy*4+rnd(-2,2),vx:-p.svx*.06+rnd(-8,8),vy:-p.svy*.06+rnd(-8,8),life:.5});
       if(p.slT0&&!p.slHit)slideContact(p);if(p.slideT<=0&&p.slT0){p.lie=Math.max(p.lie,SLIDE_LIE);p.stun=Math.max(p.stun,SLIDE_LIE)}continue} // 태클 슬라이딩
     if(p===ctrl&&ball.state==='pass'&&ball.recv===p&&p.stun<=0){p.run=true;moveTo(p,ball.tx,ball.ty,dt);continue} // 날아오는 패스는 자동으로 받으러 감
