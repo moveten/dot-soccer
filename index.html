@@ -544,10 +544,13 @@ function doTap(c,v){let ux=inp.x,uy=inp.y;if(!(ux||uy)){ux=c.fx;uy=c.fy}const l=
   ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;ball.tx=clamp(c.x+ux*D,6,FW-6);ball.ty=clamp(c.y+uy*D,6,FH-6);
   ball.t=0;ball.dur=Math.max(.2,D/(170+150*v));ball.h=2;c.fx=ux;c.fy=uy;fxKick(ball.x,ball.y);SFX.kick()}
 /* 키퍼 롱킥: 게이지 없이 바로 하프라인 너머 동료에게 (없으면 그쪽 빈 곳으로) */
-function gkLong(c){const aimX=inp.x?FW/2+Math.sign(inp.x)*FW*.3:FW/2,half=FH/2,fw=t=>(t.y-half)*atk(c.team)>10;let r=null,bs=-1e9;
-  for(const t of teams[c.team]){if(t===c||!fw(t))continue;const sc=Math.min(40,minOppDist(t))-Math.abs(t.x-aimX)*.3;if(sc>bs){bs=sc;r=t}}
+/* 키퍼 롱킥: 하프라인 제한 없이 앞쪽의 가장 비어 있는 동료에게, 없으면 측면 빈 공간으로 (방향키로 좌우 선택) */
+function gkLong(c){const dir=atk(c.team),aimX=inp.x?FW/2+Math.sign(inp.x)*FW*.3:null;let r=null,bs=-1e9;
+  for(const t of teams[c.team]){if(t===c||t.d.pos==='GK')continue;const fwd=(t.y-c.y)*dir,d=dist(c,t);if(fwd<40||d>380)continue;const op=minOppDist(t);if(op<14)continue;
+    const sc=Math.min(70,op)*1.5+fwd*.15-(aimX!==null?Math.abs(t.x-aimX)*.25:0);if(sc>bs){bs=sc;r=t}}
   if(r){const {ideal}=passIdeal('long',dist(c,r),c.d.pas);doPass(c,r,{kind:'long',pw:ideal,label:'GOOD',ideal,aim:1})}
-  else{const tx=clamp(aimX+rnd(-30,30),20,FW-20),ty=half+atk(c.team)*60,D=hyp(tx-c.x,ty-c.y);ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;ball.tx=tx;ball.ty=ty;ball.t=0;ball.dur=clamp(D/250,.6,1.6);ball.h=24+D*.06;fxKick(ball.x,ball.y);SFX.kick()}
+  else{const ty=clamp(c.y+dir*190,30,FH-30),cnt=sd=>teams[1-c.team].filter(o=>o.d.pos!=='GK'&&Math.abs(o.y-ty)<80&&(o.x-FW/2)*sd>20).length;
+    const side=aimX!==null?Math.sign(aimX-FW/2):(cnt(-1)<=cnt(1)?-1:1),tx=clamp(FW/2+side*(FW/2-26)+rnd(-10,10),16,FW-16),D=hyp(tx-c.x,ty-c.y);ball.state='pass';ball.owner=null;ball.from=c;ball.recv=null;ball.kick=true;ball.sx=ball.x;ball.sy=ball.y;ball.tx=tx;ball.ty=ty;ball.t=0;ball.dur=clamp(D/250,.6,1.6);ball.h=24+D*.06;fxKick(ball.x,ball.y);SFX.kick()}
   toast('키퍼 롱킥!',.7)}
 function doClear(c,pw){let ux=inp.x,uy=inp.y;
   if(!(ux||uy)){const dx=FW/2+rnd(-70,70)-c.x,dy=oppGoalY(c.team)-c.y,d=hyp(dx,dy)||1;ux=dx/d;uy=dy/d}else{const l=hyp(ux,uy);ux/=l;uy/=l}
@@ -592,21 +595,28 @@ function planTeam(t,dt){
   const ps=teams[t],b=ball,dir=atk(t),pt=possTeam(),att=pt===t,def=pt===1-t,car=b.state==='held'?b.owner:null,gkBall=car&&car.d.pos==='GK';
   const bp=y2p(t,b.y),M=ROLEMEAN[t];
   // 1) 라인 높이: 공 위치에 따라 팀 전체가 한 덩어리로 오르내림
-  let L;if(att){const d=clamp(bp-.3,.16,.5);L={DF:d,MF:clamp(bp-.05,d+.14,.74),FW:clamp(bp+.2,.5,.86)}}
+  let L;if(att&&gkBall)L={DF:.2,MF:.42,FW:.62}; // 우리 키퍼 공: 공격수·미드가 바로 앞으로
+  else if(att){const d=clamp(bp-.3,.16,.5);L={DF:d,MF:clamp(bp+.05,d+.14,.78),FW:clamp(bp+.2,.5,.86)}} // 미드필더 줄을 공보다 앞으로
   else{const d=clamp(bp-(def?.2:.25),.1,.42);L={DF:d,MF:Math.min(d+.15,.6),FW:Math.min(d+.32,.72)}}
   let offL=.5;for(const o of teams[1-t])if(o.d.pos!=='GK'){const q=y2p(t,o.y);if(q>offL)offL=q}offL=Math.max(offL,bp); // 상대 최종 수비 라인
   const width=att?1:.68,shift=(b.x-FW/2)*(att?.3:.5);
+  let runner=null;if(att&&!gkBall&&bp>.45){let bd=1e9;for(const p of ps)if(p.slot[2]==='FW'&&p!==car){const dd=Math.abs(p.x-b.x);if(dd<bd){bd=dd;runner=p}}} // 하프라인 넘으면 공 쪽 공격수 1명이 뒷공간 침투
   // 2) 기본 위치: 포메이션 모양 유지 + 공 쪽으로 좁히기(수비) / 넓게 벌리기(공격)
   for(const p of ps){p.run=false;p.task='';if(p.d.pos==='GK')continue;
     const s=p.slot,role=s[2],wide=Math.abs(s[0]-.5)>.3;let xf=s[0],q=L[role]+((1-s[1])-M[role])*.8;
     if(att&&wide)xf=xf<.5?.05:.95;
-    if(att&&role==='FW')q=Math.min(Math.sin(time*.45+p.i*2.1)>0?offL-.012:Math.max(bp+.05,offL-.12),offL-.012); // 뒷공간 침투 ↔ 내려와 받기, 오프사이드 라인은 안 넘음
-    if(att&&role==='DF'&&wide&&bp>.45&&(s[0]-.5)*(b.x-FW/2)>0)q=Math.max(q,L.MF-.03); // 공 쪽 풀백 오버래핑
+    if(att&&role==='FW')q=p===runner?offL-.012:Math.min(Math.sin(time*.45+p.i*2.1)>0?offL-.012:Math.max(bp+.05,offL-.12),offL-.012); // 침투 담당은 항상 오프사이드 라인까지, 나머지는 침투 ↔ 내려와 받기
+    if(att&&role==='DF'&&wide&&bp>.35&&(s[0]-.5)*(b.x-FW/2)>0)q=Math.max(q,L.MF-.03); // 공 쪽 풀백 오버래핑
     if(def&&role!=='FW')q=Math.min(q,bp+(role==='DF'?-.03:.04)); // 수비·미드는 공보다 우리 골대 쪽
     if(def&&gkBall)q=Math.min(q,1-(64+28)/FH); // 상대 키퍼 공: 박스 밖
     p.gx=clamp(FW/2+(xf-.5)*FW*width+shift+(att&&role==='FW'?Math.sin(time*.7+p.i)*14:0),8,FW-8);p.gy=clamp(p2y(t,q),14,FH-14)}
   const user=p=>t===0&&p===ctrl&&!uAuto,avail=ps.filter(p=>p.d.pos!=='GK'&&p.stun<=0&&!user(p)&&p!==car),near=(x,y,ex)=>{let bst=null,bd=1e9;for(const p of avail){if(p===ex)continue;const d=hyp(p.x-x,p.y-y);if(d<bd){bd=d;bst=p}}return bst};
   const task=(p,x,y,k,run)=>{if(!p)return;p.gx=x;p.gy=y;p.task=k;p.run=run};
+  const markOpp=og=>{ // 위험한 상대부터 골대 쪽에 붙어 마크
+    const opp=teams[1-t].filter(o=>o.d.pos!=='GK'&&o!==car).sort((a,c)=>Math.abs(a.y-og)-Math.abs(c.y-og));
+    for(const o of opp){if(Math.abs(o.y-og)>FH*.62)break;let bst=null,bd=75;
+      for(const p of avail){if(p.task||p.slot[2]==='FW')continue;const dd=hyp(p.gx-o.x,p.gy-o.y);if(dd<bd){bd=dd;bst=p}}
+      if(bst){const mx=o.x+(FW/2-o.x)*.08,my=o.y+Math.sign(og-o.y)*12;task(bst,bst.gx*.3+mx*.7,bst.gy*.3+my*.7,'mark',t===0&&hyp(bst.x-mx,bst.y-my)>12)}}};
   // 3) 공 다툼: 흐르는 공은 가장 가까운 선수, 날아가는 패스는 받는 선수와 가장 가까운 상대가 경합
   if(b.state==='loose'){const c=near(b.x,b.y);if(c&&!(t===0&&ctrl&&dist(ctrl,b)<dist(c,b)))task(c,b.x,b.y,'ball',true)}
   if(b.state==='pass'){if(b.recv&&b.recv.team===t&&!user(b.recv))task(b.recv,b.tx,b.ty,'recv',true);
@@ -620,22 +630,21 @@ function planTeam(t,dt){
     if(ourHalf&&t===0&&ctrl&&!uAuto&&dist(ctrl,car)>20){let ci=sorted.findIndex(p=>p.slot[2]==='DF');if(ci<0)ci=0;const c2=sorted.splice(ci,1)[0];if(c2)task(c2,car.x+ux*14+car.vx*.2,car.y+uy*14+car.vy*.2,'press',true)} // 내가 다른 선수를 조작 중이면: 하프라인 넘어온 상대 앞을 가장 가까운 수비수가 막음
     if(hyp(car.x-FW/2,car.y-og)<110){const s2=sorted.shift();if(s2)task(s2,car.x+(car.x<FW/2?1:-1)*9+ux*3,car.y+uy*3,'press',true)} // 골대 110칸 안: 한 명 더 협력 수비
     const cv=sorted.shift();if(cv)task(cv,car.x+ux*30,car.y+uy*30,'cover',dist(cv,car)>60);
-    const opp=teams[1-t].filter(o=>o.d.pos!=='GK'&&o!==car).sort((a,c)=>Math.abs(a.y-og)-Math.abs(c.y-og));
-    for(const o of opp){if(Math.abs(o.y-og)>FH*.62)break;let bst=null,bd=75;
-      for(const p of avail){if(p.task||p.slot[2]==='FW')continue;const dd=hyp(p.gx-o.x,p.gy-o.y);if(dd<bd){bd=dd;bst=p}}
-      if(bst){const mx=o.x+(FW/2-o.x)*.08,my=o.y+Math.sign(og-o.y)*12;task(bst,bst.gx*.3+mx*.7,bst.gy*.3+my*.7,'mark',t===0&&hyp(bst.x-mx,bst.y-my)>12)}}}
+    markOpp(og)}
+  if(def&&gkBall)markOpp(ownGoalY(t)); // 상대 키퍼가 공을 잡아도 공격수는 마크
+
   // 5) 공격: 가까운 두 명이 패스 받을 각도를 만들어 줌 (앞 옆 + 뒤 안전한 쪽)
   if(att&&car&&!gkBall){const s=car.x<FW/2?1:-1,sup=avail.filter(p=>!p.task).sort((a,c)=>dist(a,car)-dist(c,car));
     const A=sup[0],B=sup[1];
-    if(A)task(A,A.gx*.35+clamp(car.x+s*55,10,FW-10)*.65,A.gy*.35+(car.y+dir*30)*.65,'sup',false);
-    if(B)task(B,B.gx*.4+clamp(car.x-s*30,10,FW-10)*.6,B.gy*.4+(car.y-dir*38)*.6,'sup',false)}
+    if(A)task(A,A.gx*.2+clamp(car.x+s*50,10,FW-10)*.8,A.gy*.2+(car.y+dir*45)*.8,'sup',true); // 45칸 앞 대각선으로 달려 들어감
+    if(B)task(B,B.gx*.3+clamp(car.x-s*45,10,FW-10)*.7,B.gy*.3+(car.y+dir*5)*.7,'sup',true)} // 옆에서 받을 자리
   // 6) 간격 유지: 같은 팀끼리 30칸 안으로 뭉치지 않게
   const fixed=p=>p.d.pos==='GK'||p===car||user(p)||p.task==='press'||p.task==='ball'||p.task==='recv';
   for(let i=0;i<ps.length;i++){const a=ps[i];if(fixed(a))continue;for(let j=i+1;j<ps.length;j++){const c=ps[j];if(fixed(c))continue;
     const dx=c.gx-a.gx,dy=c.gy-a.gy,d=hyp(dx,dy);if(d<30&&d>.01){const o=(30-d)/2,nx=dx/d,ny=dy/d;a.gx-=nx*o;a.gy-=ny*o;c.gx+=nx*o;c.gy+=ny*o}}}
   // 7) 목표점을 부드럽게 따라가 떨림 방지
   const k=Math.min(1,dt*3.5);
-  for(const p of ps){if(p.d.pos==='GK')continue;p.gx=clamp(p.gx,6,FW-6);p.gy=clamp(p.gy,8,FH-8);
+  for(const p of ps){if(p.d.pos==='GK')continue;p.gx=clamp(p.gx,6,FW-6);p.gy=clamp(p.gy,8,FH-8);if(att&&!p.run&&p!==car&&!user(p)&&hyp(p.gx-p.x,p.gy-p.y)>20)p.run=true; // 공격 중 멀면 달려서 따라감
     if(p.tx===undefined||p.run){p.tx=p.gx;p.ty=p.gy}else{p.tx+=(p.gx-p.tx)*k;p.ty+=(p.gy-p.ty)*k}}
 }
 function gkTarget(p){const b=ball,t=p.team,gy=ownGoalY(t);if(b.state==='loose'&&inBox(t,b.x,b.y))return[b.x,b.y];
